@@ -18,7 +18,7 @@ struct LyricsPage: View {
                         .controlSize(.small)
                     Text("正在查找歌词…")
                         .font(.system(size: 12))
-                        .foregroundStyle(.white.opacity(0.6))
+                        .foregroundStyle(Color.ink.opacity(0.6))
                 }
             case .synced(let content):
                 SyncedLyricsView(lyrics: content, index: lyrics.lineIndex, compact: compact)
@@ -34,14 +34,14 @@ struct LyricsPage: View {
         VStack(spacing: 6) {
             Image(systemName: symbol)
                 .font(.system(size: compact ? 16 : 20, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(Color.ink.opacity(0.5))
             Text(title)
                 .font(.system(size: compact ? 11.5 : 13, weight: .semibold))
                 .multilineTextAlignment(.center)
             if let detail, !compact {
                 Text(detail)
                     .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(Color.ink.opacity(0.5))
                     .lineLimit(1)
             }
             if retry {
@@ -50,7 +50,7 @@ struct LyricsPage: View {
                     .font(.system(size: 11, weight: .semibold))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.white.opacity(0.14)))
+                    .background(Capsule().fill(Color.ink.opacity(0.14)))
             }
         }
     }
@@ -72,7 +72,7 @@ struct SyncedLyricsView: View {
                         Text(line.text.isEmpty ? "♪" : line.text)
                             .font(.system(size: compact ? (current ? 13.5 : 11.5) : (current ? 15 : 13), weight: current ? .bold : .medium))
                             .scaleEffect(current ? 1 : 0.97)
-                            .foregroundStyle(.white.opacity(current ? 1 : 0.38))
+                            .foregroundStyle(Color.ink.opacity(current ? 1 : 0.38))
                             .multilineTextAlignment(.center)
                             .lineLimit(2)
                             .frame(maxWidth: .infinity)
@@ -113,13 +113,13 @@ struct PlainLyricsView: View {
         VStack(spacing: 4) {
             Text(compact ? "纯文本歌词" : "这首歌只有纯文本歌词，无法逐句跟随")
                 .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(.white.opacity(0.4))
+                .foregroundStyle(Color.ink.opacity(0.4))
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 6) {
                     ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { _, line in
                         Text(line.text)
                             .font(.system(size: compact ? 11 : 12, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.75))
+                            .foregroundStyle(Color.ink.opacity(0.75))
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: .infinity)
                     }

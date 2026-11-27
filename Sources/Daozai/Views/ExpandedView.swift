@@ -103,7 +103,7 @@ struct ExpandedView: View {
         }
         .padding(.horizontal, 20)
         .padding(.bottom, Layout.pageBarBottom)
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.ink)
         .onAppear { model.revealContent() }
     }
 }
@@ -121,14 +121,15 @@ struct HeaderBar: View {
             HStack(spacing: 6) {
                 Text(Formatters.monthDayWeek.string(from: clock.now))
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.85))
+                    .foregroundStyle(Color.ink.opacity(0.85))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
                 Button(action: onTogglePin) {
                     Image(systemName: pinned ? "pin.fill" : "pin")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(pinned ? Color.orange : Color.white.opacity(0.45))
+                        .foregroundStyle(pinned ? Color.orange : Color.ink.opacity(0.45))
                         .frame(width: 18, height: 18)
-                        .background(Circle().fill(Color.white.opacity(pinned ? 0.16 : 0)))
+                        .background(Circle().fill(Color.ink.opacity(pinned ? 0.16 : 0)))
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -136,7 +137,7 @@ struct HeaderBar: View {
                 Button(action: onSettings) {
                     Image(systemName: "gearshape.fill")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.45))
+                        .foregroundStyle(Color.ink.opacity(0.45))
                         .frame(width: 18, height: 18)
                         .contentShape(Rectangle())
                 }
@@ -154,9 +155,10 @@ struct HeaderBar: View {
                         .font(.system(size: 11, weight: .medium))
                         .monospacedDigit()
                 }
-                Text(Formatters.time.string(from: clock.now))
+                Text(ClockOptions.current.text(clock.now))
                     .font(.system(size: 12, weight: .semibold))
                     .monospacedDigit()
+                    .minimumScaleFactor(0.8)
                     .contentTransition(.numericText())
                     .animation(.easeOut(duration: 0.3), value: clock.now)
             }
@@ -191,8 +193,8 @@ struct PageBar: View {
                     .padding(.horizontal, pages.count > 12 ? 5 : (pages.count > 10 ? 6 : 8))
                     .frame(minWidth: pages.count > 12 ? 22 : (pages.count > 10 ? 24 : 26))
                     .frame(height: 22)
-                    .background(Capsule().fill(Color.white.opacity(selected ? 0.16 : 0)))
-                    .foregroundStyle(.white.opacity(selected ? 0.95 : 0.5))
+                    .background(Capsule().fill(Color.ink.opacity(selected ? 0.16 : 0)))
+                    .foregroundStyle(Color.ink.opacity(selected ? 0.95 : 0.5))
                     // 点击区域比看到的胶囊大一圈，图标之间的空隙也算，不容易点空。
                     .padding(.vertical, 2)
                     .contentShape(Rectangle())

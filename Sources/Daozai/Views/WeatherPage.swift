@@ -17,13 +17,13 @@ struct WeatherPage: View {
                 ProgressView().controlSize(.small)
                 Text(weather.automatic ? "正在定位并获取天气…" : "正在获取天气…")
                     .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(Color.ink.opacity(0.6))
             }
         } else {
             VStack(spacing: 6) {
                 Image(systemName: "cloud.sun")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(Color.ink.opacity(0.5))
                 Text(weather.error ?? "暂无天气数据")
                     .font(.system(size: 12, weight: .semibold))
                     .multilineTextAlignment(.center)
@@ -54,7 +54,7 @@ struct WeatherPage: View {
                 HStack(spacing: 5) {
                     Text(placeLine(snapshot))
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(Color.ink.opacity(0.5))
                         .lineLimit(1)
                     if weather.loading {
                         ProgressView().controlSize(.mini)
@@ -64,7 +64,7 @@ struct WeatherPage: View {
                         } label: {
                             Image(systemName: "arrow.clockwise")
                                 .font(.system(size: 9, weight: .bold))
-                                .foregroundStyle(.white.opacity(0.55))
+                                .foregroundStyle(Color.ink.opacity(0.55))
                         }
                         .buttonStyle(.plain)
                         .help("立即刷新天气")
@@ -100,7 +100,7 @@ struct WeatherPage: View {
                 VStack(spacing: 2) {
                     Text(day.label)
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white.opacity(day.label == "今天" ? 0.95 : 0.6))
+                        .foregroundStyle(Color.ink.opacity(day.label == "今天" ? 0.95 : 0.6))
                     Image(systemName: WMO.kind(day.code, day: true).symbol)
                         .symbolRenderingMode(.multicolor)
                         .font(.system(size: 13))
@@ -111,7 +111,7 @@ struct WeatherPage: View {
                     Text("\(Int(day.low.rounded()))°")
                         .font(.system(size: 10))
                         .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(Color.ink.opacity(0.5))
                     Text(day.rain >= 10 ? "\(day.rain)%" : " ")
                         .font(.system(size: 8, weight: .semibold))
                         .monospacedDigit()
@@ -122,7 +122,7 @@ struct WeatherPage: View {
             }
         }
         .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.white.opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.ink.opacity(0.06)))
     }
 
     private func placeLine(_ snapshot: WeatherSnapshot) -> String {
@@ -140,7 +140,7 @@ struct WeatherPage: View {
             Image(systemName: symbol)
         }
         .font(.system(size: 10, weight: .medium))
-        .foregroundStyle(.white.opacity(0.7))
+        .foregroundStyle(Color.ink.opacity(0.7))
         .labelStyle(.titleAndIcon)
     }
 
@@ -150,7 +150,7 @@ struct WeatherPage: View {
             .font(.system(size: 11, weight: .semibold))
             .padding(.horizontal, 10)
             .padding(.vertical, 4)
-            .background(Capsule().fill(Color.white.opacity(0.14)))
+            .background(Capsule().fill(Color.ink.opacity(0.14)))
     }
 
     static func degrees(_ value: Double) -> String {
@@ -170,7 +170,7 @@ struct SunProgressView: View {
                 .monospacedDigit()
             ZStack(alignment: .leading) {
                 Capsule()
-                    .fill(Color.white.opacity(0.18))
+                    .fill(Color.ink.opacity(0.18))
                     .frame(width: 34, height: 3)
                 if let progress {
                     Capsule()
@@ -187,7 +187,7 @@ struct SunProgressView: View {
                 .monospacedDigit()
         }
         .font(.system(size: 10, weight: .medium))
-        .foregroundStyle(.white.opacity(0.7))
+        .foregroundStyle(Color.ink.opacity(0.7))
         .help("日出 \(times.clock(times.sunrise)) · 日中 \(times.clock(times.midpoint)) · 日落 \(times.clock(times.sunset))")
     }
 }

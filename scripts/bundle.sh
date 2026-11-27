@@ -48,7 +48,7 @@ fi
 
 # ---- 签名 ----
 IDENTITY="${DAOZAI_SIGN_IDENTITY:-}"
-if [[ -z "$IDENTITY" ]] && security find-identity -v -p codesigning 2>/dev/null | grep -q "\"$LOCAL_IDENTITY\""; then
+if [[ -z "$IDENTITY" ]] && security find-identity -v -p codesigning 2>/dev/null | grep "\"$LOCAL_IDENTITY\"" >/dev/null; then
   IDENTITY="$LOCAL_IDENTITY"
 fi
 

@@ -12,10 +12,22 @@ struct MailItem: Identifiable, Equatable {
     var summary: String
     /// 完整正文（纯文本，最多 2 万字），只在内存里，不写入磁盘。
     var body: String = ""
-    /// 收到时服务器上是否已读。
+    /// 服务器上是否已读（收到时读一次；同步模式下随服务器更新）。
     var serverSeen = false
+    /// 所在文件夹的 UIDVALIDITY，整理时用来确认邮件列表没变。
+    var validity: UInt32 = 0
+    /// 在服务器回收站里（同步模式下的「回收站」列表）。
+    var inTrash = false
+    /// 运行期间新到的邮件（不是启动时静默读的旧邮件）。验证码遮挡按这个区分。
+    var arrivedNew = false
+    /// 岛仔读到这封邮件的时间。
+    var seenAt = Date()
+    /// 邮件里写明的验证码有效期（秒）。
+    var codeLifetime: Int?
+    /// 会议邀请。
+    var meeting: MailMeeting?
 
-    var id: String { "\(accountID)#\(uid)" }
+    var id: String { inTrash ? "\(accountID)#trash#\(uid)" : "\(accountID)#\(uid)" }
 }
 
 enum MailStatus: Equatable {
@@ -58,41 +70,260 @@ final class MailService: ObservableObject {
 
     /// 在岛仔里看过的邮件（只记在本机，不改服务器上的已读状态）。
     @Published private(set) var readIDs: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "mailReadIDs") ?? [])
+    /// 在本机标为未读的邮件（服务器上是已读的）。
+    @Published private(set) var unreadIDs: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "mailUnreadIDs") ?? [])
+    /// 在本机移到回收站的邮件。
+    @Published private(set) var localTrashIDs: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "mailTrashIDs") ?? [])
     /// 正在阅读的邮件。
     @Published var reading: MailItem?
 
-    func isUnread(_ item: MailItem) -> Bool { !item.serverSeen && !readIDs.contains(item.id) }
+    // MARK: - 整理
 
-    var unreadCount: Int { recent.filter { isUnread($0) }.count }
+    /// 「邮件」页正在看回收站。
+    @Published var showTrash = false {
+        didSet { if showTrash && !oldValue && syncToServer() { loadTrash() } }
+    }
+    /// 只看未读。
+    @Published var unreadOnly = false
+    /// 同步模式下从服务器读来的回收站。
+    @Published private(set) var serverTrash: [MailItem] = []
+    @Published private(set) var loadingTrash = false
+    /// 正在和服务器同步的邮件。
+    @Published private(set) var busy: Set<String> = []
+    /// 一行操作结果（「已移到回收站」、出错原因），几秒后消失。
+    @Published private(set) var notice: String?
+    /// 点过「显示验证码」的邮件：到这个时间之前不遮。
+    @Published private(set) var revealed: [String: Date] = [:]
 
-    func markRead(_ item: MailItem) {
-        guard !readIDs.contains(item.id) else { return }
-        readIDs.insert(item.id)
-        saveRead()
+    /// 设置里的「同步邮件操作到邮箱」。
+    var syncToServer: () -> Bool = { false }
+    /// 设置里的「验证码自动遮住」秒数（0 = 不遮）。
+    var codeHideSeconds: () -> Int = { 0 }
+
+    private var noticeWork: DispatchWorkItem?
+    /// 刚从回收站恢复、马上会被收信任务当成新邮件读到的：不提示「新邮件」。
+    private var restoredIDs: Set<String> = []
+    private var restoredFingerprints: [(account: String, subject: String, until: Date)] = []
+
+    /// 收件箱（本机模式下去掉本机回收站里的）。
+    var inbox: [MailItem] {
+        syncToServer() ? recent : recent.filter { !localTrashIDs.contains($0.id) }
     }
 
-    func markUnread(_ item: MailItem) {
-        guard readIDs.remove(item.id) != nil else { return }
-        saveRead()
+    var trashItems: [MailItem] {
+        syncToServer() ? serverTrash : recent.filter { localTrashIDs.contains($0.id) }
     }
 
-    func markAllRead() {
-        let ids = recent.filter { isUnread($0) }.map { $0.id }
-        guard !ids.isEmpty else { return }
-        readIDs.formUnion(ids)
-        saveRead()
+    /// 「邮件」页现在要列出的邮件。
+    var visible: [MailItem] {
+        let list = showTrash ? trashItems : inbox
+        return unreadOnly ? list.filter { isUnread($0) } : list
     }
 
-    private func saveRead() {
-        // 只留还在列表里的和最近的 500 条，文件不会越来越大。
+    func isUnread(_ item: MailItem) -> Bool {
+        if !syncToServer() {
+            if unreadIDs.contains(item.id) { return true }
+            if readIDs.contains(item.id) { return false }
+        }
+        return !item.serverSeen
+    }
+
+    var unreadCount: Int { inbox.filter { isUnread($0) }.count }
+
+    func markRead(_ item: MailItem) { setRead([item], true) }
+
+    func markUnread(_ item: MailItem) { setRead([item], false) }
+
+    func markAllRead() { setRead(inbox.filter { isUnread($0) }, true) }
+
+    func toggleRead(_ item: MailItem) { setRead([item], isUnread(item)) }
+
+    private func setRead(_ items: [MailItem], _ read: Bool) {
+        let targets = items.filter { isUnread($0) == read && !$0.inTrash }
+        guard !targets.isEmpty else { return }
+        if syncToServer() {
+            serverSetSeen(targets, read)
+            return
+        }
+        for item in targets {
+            if read {
+                unreadIDs.remove(item.id)
+                readIDs.insert(item.id)
+            } else {
+                readIDs.remove(item.id)
+                if item.serverSeen { unreadIDs.insert(item.id) }
+            }
+        }
+        saveLocal()
+    }
+
+    /// 同步模式：先在界面上改过来，服务器失败再改回去。
+    private func serverSetSeen(_ items: [MailItem], _ seen: Bool) {
+        for (accountID, list) in Dictionary(grouping: items, by: { $0.accountID }) {
+            guard let account = accounts.first(where: { $0.id == accountID }) else { continue }
+            let validity = list[0].validity
+            let same = list.filter { $0.validity == validity }
+            let ids = Set(same.map { $0.id })
+            let uids = same.map { $0.uid }
+            updateSeen(ids, seen)
+            busy.formUnion(ids)
+            Task { [weak self] in
+                do {
+                    try await MailOps.setSeen(account: account, validity: validity, uids: uids, seen: seen)
+                    self?.busy.subtract(ids)
+                } catch {
+                    guard let self else { return }
+                    self.busy.subtract(ids)
+                    self.updateSeen(ids, !seen)
+                    self.say(MailOps.describe(error, seen ? "标为已读" : "标为未读"))
+                }
+            }
+        }
+    }
+
+    private func updateSeen(_ ids: Set<String>, _ seen: Bool) {
+        recent = recent.map { item in
+            guard ids.contains(item.id) else { return item }
+            var copy = item
+            copy.serverSeen = seen
+            return copy
+        }
+        if var item = reading, ids.contains(item.id) {
+            item.serverSeen = seen
+            reading = item
+        }
+    }
+
+    /// 移到回收站。本机模式只在岛仔里隐藏；同步模式移到邮箱的回收站文件夹。
+    func moveToTrash(_ item: MailItem) {
+        guard !item.inTrash, !busy.contains(item.id) else { return }
+        if !syncToServer() {
+            localTrashIDs.insert(item.id)
+            saveLocal()
+            if reading?.id == item.id { reading = nil }
+            say("已移到本机回收站，可以在「回收站」里恢复")
+            return
+        }
+        guard let account = accounts.first(where: { $0.id == item.accountID }) else { return }
+        busy.insert(item.id)
+        Task { [weak self] in
+            do {
+                let trash = try await MailOps.moveToTrash(account: account, validity: item.validity, uid: item.uid)
+                guard let self else { return }
+                self.busy.remove(item.id)
+                self.recent.removeAll { $0.id == item.id }
+                if self.reading?.id == item.id { self.reading = nil }
+                self.say("已移到邮箱的「\(MailOps.displayName(trash))」")
+                if self.showTrash { self.loadTrash() }
+            } catch {
+                self?.busy.remove(item.id)
+                self?.say(MailOps.describe(error, "移到回收站"))
+            }
+        }
+    }
+
+    /// 从回收站恢复到收件箱。
+    func restore(_ item: MailItem) {
+        guard !busy.contains(item.id) else { return }
+        if !syncToServer() {
+            guard localTrashIDs.remove(item.id) != nil else { return }
+            saveLocal()
+            say("已恢复到收件箱")
+            return
+        }
+        guard item.inTrash, let account = accounts.first(where: { $0.id == item.accountID }) else { return }
+        busy.insert(item.id)
+        Task { [weak self] in
+            do {
+                let newUID = try await MailOps.restore(account: account, validity: item.validity, uid: item.uid)
+                guard let self else { return }
+                self.busy.remove(item.id)
+                self.serverTrash.removeAll { $0.id == item.id }
+                if self.reading?.id == item.id { self.reading = nil }
+                if let newUID {
+                    self.restoredIDs.insert("\(item.accountID)#\(newUID)")
+                } else {
+                    self.restoredFingerprints.append((item.accountID, item.subject, Date().addingTimeInterval(600)))
+                }
+                self.say("已恢复到收件箱")
+            } catch {
+                self?.busy.remove(item.id)
+                self?.say(MailOps.describe(error, "恢复"))
+            }
+        }
+    }
+
+    /// 同步模式：读各个邮箱的回收站。
+    func loadTrash() {
+        guard syncToServer(), !loadingTrash else { return }
+        let enabled = accounts.filter { $0.enabled }
+        guard !enabled.isEmpty else { serverTrash = []; return }
+        loadingTrash = true
+        Task { [weak self] in
+            var all: [MailItem] = []
+            var problem: String?
+            for account in enabled {
+                do {
+                    all += try await MailOps.loadTrash(account: account)
+                } catch {
+                    problem = problem ?? "\(account.email)：" + MailOps.describe(error, "读取回收站")
+                }
+            }
+            guard let self else { return }
+            self.serverTrash = all.sorted { $0.date > $1.date }
+            self.loadingTrash = false
+            if let problem { self.say(problem) }
+        }
+    }
+
+    /// 切换「同步邮件操作到邮箱」时：回到收件箱，清掉另一种模式的回收站。
+    func modeChanged() {
+        showTrash = false
+        serverTrash = []
+        notice = nil
+    }
+
+    func say(_ text: String) {
+        notice = text
+        noticeWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.notice = nil }
+        }
+        noticeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: work)
+    }
+
+    // MARK: - 验证码遮挡
+
+    func codeHidden(_ item: MailItem, now: Date = Date()) -> Bool {
+        MailPrivacy.hidden(item, now: now, limit: codeHideSeconds(), revealedUntil: revealed[item.id])
+    }
+
+    func codeChange(_ item: MailItem, now: Date = Date()) -> Date? {
+        MailPrivacy.nextChange(item, now: now, limit: codeHideSeconds(), revealedUntil: revealed[item.id])
+    }
+
+    /// 主动查看：显示 15 秒，之后照样遮住。
+    func reveal(_ item: MailItem) {
+        revealed[item.id] = Date().addingTimeInterval(15)
+        revealed = revealed.filter { $0.value > Date() }
+    }
+
+    private func saveLocal() {
+        // 只留还在列表里的和最近的几百条，文件不会越来越大。
         let current = Set(recent.map { $0.id })
-        var kept = readIDs.filter { current.contains($0) }
-        for id in readIDs where kept.count < 500 { kept.insert(id) }
-        UserDefaults.standard.set(Array(kept), forKey: "mailReadIDs")
+        func trimmed(_ set: Set<String>, _ limit: Int) -> [String] {
+            var kept = set.filter { current.contains($0) }
+            for id in set where kept.count < limit { kept.insert(id) }
+            return Array(kept)
+        }
+        UserDefaults.standard.set(trimmed(readIDs, 500), forKey: "mailReadIDs")
+        UserDefaults.standard.set(trimmed(unreadIDs, 300), forKey: "mailUnreadIDs")
+        UserDefaults.standard.set(trimmed(localTrashIDs, 300), forKey: "mailTrashIDs")
     }
 
     func open(_ item: MailItem) {
-        markRead(item)
+        if !item.inTrash { markRead(item) }
         reading = item
     }
 
@@ -174,10 +405,23 @@ final class MailService: ObservableObject {
         switch event {
         case .status(let status):
             statuses[id] = status
-        case .mail(let item, let isNew):
+        case .mail(var item, let isNew):
             guard !recent.contains(where: { $0.id == item.id }) else { return }
-            // 先通知新邮件，再写入列表：订阅列表的一方看到它时，它已经按「新到」处理过了。
+            // 刚从回收站恢复回来的，不算新邮件。
+            var announce = isNew
             if isNew {
+                let now = Date()
+                restoredFingerprints.removeAll { $0.until < now }
+                if restoredIDs.remove(item.id) != nil {
+                    announce = false
+                } else if let index = restoredFingerprints.firstIndex(where: { $0.account == item.accountID && $0.subject == item.subject }) {
+                    restoredFingerprints.remove(at: index)
+                    announce = false
+                }
+            }
+            item.arrivedNew = announce
+            // 先通知新邮件，再写入列表：订阅列表的一方看到它时，它已经按「新到」处理过了。
+            if announce {
                 onNewMail?(item)
                 onArrival?(item)
             }
@@ -186,6 +430,31 @@ final class MailService: ObservableObject {
             next.sort { $0.date > $1.date }
             if next.count > 40 { next.removeLast(next.count - 40) }
             recent = next
+        case .flags(let flags, let checked):
+            let checkedSet = Set(checked)
+            var changed = false
+            var next: [MailItem] = []
+            for item in recent {
+                guard item.accountID == id, !item.inTrash, checkedSet.contains(item.uid) else {
+                    next.append(item)
+                    continue
+                }
+                guard let seen = flags[item.uid] else {
+                    // 在别的客户端删掉或移走了。
+                    changed = true
+                    if reading?.id == item.id { reading = nil }
+                    continue
+                }
+                if item.serverSeen != seen {
+                    var copy = item
+                    copy.serverSeen = seen
+                    next.append(copy)
+                    changed = true
+                } else {
+                    next.append(item)
+                }
+            }
+            if changed { recent = next }
         }
     }
 }
@@ -195,6 +464,8 @@ struct MailWorker: Sendable {
     enum Event: Sendable {
         case status(MailStatus)
         case mail(MailItem, isNew: Bool)
+        /// 收件箱里这些邮件现在的已读标记；`checked` 里有、结果里没有的已经被删除或移走。
+        case flags([UInt32: Bool], checked: [UInt32])
     }
 
     let account: MailAccount
@@ -213,7 +484,7 @@ struct MailWorker: Sendable {
         await connection.logout()
     }
 
-    private static func connect(_ account: MailAccount, password: String) async throws -> IMAPConnection {
+    static func connect(_ account: MailAccount, password: String) async throws -> IMAPConnection {
         let connection = IMAPConnection(host: account.host, port: account.port)
         do {
             try await connection.open()
@@ -237,6 +508,8 @@ struct MailWorker: Sendable {
         var lastUID: UInt32?
         var lastValidity: UInt32?
         var failures = 0
+        /// 报给界面的邮件 UID（最近 40 封），定期核对它们的已读标记、是否还在。
+        var known: [UInt32] = []
 
         while !Task.isCancelled {
             report(.status(.connecting))
@@ -252,15 +525,20 @@ struct MailWorker: Sendable {
                 let session = try await Self.connect(account, password: password)
                 connection = session
                 let box = try await session.examine()
-                if box.uidValidity == nil || box.uidValidity != lastValidity { lastUID = nil }
+                if box.uidValidity == nil || box.uidValidity != lastValidity {
+                    lastUID = nil
+                    known.removeAll()
+                }
                 lastValidity = box.uidValidity
+                let validity = box.uidValidity ?? 0
 
                 if let last = lastUID {
-                    lastUID = try await fetchNew(session, after: last)
+                    lastUID = try await fetchNew(session, after: last, validity: validity, known: &known)
                 } else {
-                    lastUID = try await readRecent(session, box: box)
+                    lastUID = try await readRecent(session, box: box, validity: validity, known: &known)
                 }
                 report(.status(.ready))
+                try await refreshFlags(session, known: &known)
 
                 var idleSupported = session.capabilities.contains("IDLE")
                 while !Task.isCancelled {
@@ -277,7 +555,9 @@ struct MailWorker: Sendable {
                         try await session.command("NOOP")
                     }
                     if Task.isCancelled { break }
-                    lastUID = try await fetchNew(session, after: lastUID ?? 0)
+                    lastUID = try await fetchNew(session, after: lastUID ?? 0, validity: validity, known: &known)
+                    // 在别的客户端读过、删掉的邮件，这里也跟着更新。
+                    try await refreshFlags(session, known: &known)
                 }
                 await session.logout()
                 return
@@ -306,7 +586,20 @@ struct MailWorker: Sendable {
     }
 
     /// 启动时静默读最近 10 封，用于「邮件」「验证码」页显示；返回当前最大 UID。
-    private func readRecent(_ session: IMAPConnection, box: IMAPConnection.Mailbox) async throws -> UInt32 {
+    private func refreshFlags(_ session: IMAPConnection, known: inout [UInt32]) async throws {
+        guard !known.isEmpty else { return }
+        let checked = known
+        let flags = try await session.uidFetchFlags(checked)
+        known = checked.filter { flags[$0] != nil }
+        report(.flags(flags, checked: checked))
+    }
+
+    private static func remember(_ uid: UInt32, in known: inout [UInt32]) {
+        if !known.contains(uid) { known.append(uid) }
+        if known.count > 40 { known.removeFirst(known.count - 40) }
+    }
+
+    private func readRecent(_ session: IMAPConnection, box: IMAPConnection.Mailbox, validity: UInt32, known: inout [UInt32]) async throws -> UInt32 {
         let uids: [UInt32]
         if let next = box.uidNext, next > 1 {
             let from = next > 200 ? next - 200 : 1
@@ -317,20 +610,22 @@ struct MailWorker: Sendable {
         let reportedLast: UInt32 = (box.uidNext ?? 0) > 0 ? box.uidNext! - 1 : 0
         let maxUID = max(uids.last ?? 0, reportedLast)
         for uid in uids.suffix(10) {
-            if let item = try await read(session, uid: uid) {
+            if let item = try await read(session, uid: uid, validity: validity, isNew: false) {
                 report(.mail(item, isNew: false))
+                Self.remember(uid, in: &known)
             }
         }
         return maxUID
     }
 
-    private func fetchNew(_ session: IMAPConnection, after last: UInt32) async throws -> UInt32 {
+    private func fetchNew(_ session: IMAPConnection, after last: UInt32, validity: UInt32, known: inout [UInt32]) async throws -> UInt32 {
         // 「last+1:*」在没有新邮件时也会返回最后一封，要再过滤一次。
         let uids = try await session.uidSearch("UID \(last &+ 1):*").filter { $0 > last }
         var newest = last
         for uid in uids.prefix(Self.batch) {
-            if let item = try await read(session, uid: uid) {
+            if let item = try await read(session, uid: uid, validity: validity, isNew: true) {
                 report(.mail(item, isNew: true))
+                Self.remember(uid, in: &known)
             }
             newest = max(newest, uid)
         }
@@ -340,21 +635,34 @@ struct MailWorker: Sendable {
         return newest
     }
 
-    private func read(_ session: IMAPConnection, uid: UInt32) async throws -> MailItem? {
+    private func read(_ session: IMAPConnection, uid: UInt32, validity: UInt32, isNew: Bool) async throws -> MailItem? {
         guard let message = try await session.fetch(uid: uid) else { return nil }
+        return Self.makeItem(account: account, message: message, validity: validity, inTrash: false, arrivedNew: isNew)
+    }
+
+    static func makeItem(account: MailAccount, message: IMAPConnection.Message, validity: UInt32, inTrash: Bool, arrivedNew: Bool) -> MailItem {
         let parsed = MIME.parse(message.raw)
-        return MailItem(
+        let subject = parsed.subject.isEmpty ? "（无主题）" : parsed.subject
+        let body = String(parsed.body.prefix(20000))
+        let code = parsed.code
+        var item = MailItem(
             accountID: account.id,
             accountEmail: account.email,
-            uid: uid,
+            uid: message.uid,
             from: parsed.from.isEmpty ? account.email : parsed.from,
-            subject: parsed.subject.isEmpty ? "（无主题）" : parsed.subject,
+            subject: subject,
             date: message.date ?? Date(),
-            code: parsed.code,
+            code: code,
             summary: parsed.summary,
-            body: String(parsed.body.prefix(20000)),
+            body: body,
             serverSeen: message.seen
         )
+        item.validity = validity
+        item.inTrash = inTrash
+        item.arrivedNew = arrivedNew
+        item.codeLifetime = code.flatMap { MailPrivacy.explicitLifetime(subject: subject, body: body, code: $0) }
+        item.meeting = MailCalendar.meeting(parsed.calendar)
+        return item
     }
 
     /// 退避：基础间隔 × 2^失败次数，最长 15 分钟。

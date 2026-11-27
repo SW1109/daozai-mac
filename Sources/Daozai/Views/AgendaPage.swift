@@ -41,18 +41,18 @@ struct AgendaPage: View {
         VStack(spacing: 6) {
             Image(systemName: symbol)
                 .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(Color.ink.opacity(0.5))
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
             Text(detail)
                 .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(Color.ink.opacity(0.5))
             Button(button.0, action: button.1)
                 .buttonStyle(.plain)
                 .font(.system(size: 11, weight: .semibold))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(Capsule().fill(Color.white.opacity(0.14)))
+                .background(Capsule().fill(Color.ink.opacity(0.14)))
         }
     }
 }
@@ -81,7 +81,7 @@ struct MonthGridView: View {
                         .font(.system(size: 9.5, weight: .semibold))
                         .padding(.horizontal, 6)
                         .frame(height: 16)
-                        .background(Capsule().fill(Color.white.opacity(0.12)))
+                        .background(Capsule().fill(Color.ink.opacity(0.12)))
                         .transition(.opacity)
                 }
                 monthButton("chevron.left", -1)
@@ -92,7 +92,7 @@ struct MonthGridView: View {
                 ForEach(Self.weekdays, id: \.self) { day in
                     Text(day)
                         .font(.system(size: 8.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(day == "六" || day == "日" ? 0.35 : 0.5))
+                        .foregroundStyle(Color.ink.opacity(day == "六" || day == "日" ? 0.35 : 0.5))
                         .frame(maxWidth: .infinity)
                 }
             }
@@ -107,7 +107,7 @@ struct MonthGridView: View {
             .clipped()
         }
         .animation(Motion.page, value: calendar.month)
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.ink)
     }
 
     private var grid: some View {
@@ -139,10 +139,10 @@ struct MonthGridView: View {
                 Text("\(c.component(.day, from: day))")
                     .font(.system(size: 10, weight: today || selected ? .bold : .medium))
                     .monospacedDigit()
-                    .foregroundStyle(selected ? Color.black : (today ? Self.accent : Color.white.opacity(inMonth ? 0.88 : 0.28)))
+                    .foregroundStyle(selected ? Color.paper : (today ? Self.accent : Color.ink.opacity(inMonth ? 0.88 : 0.28)))
                     .frame(width: 18, height: 14)
                     .background(
-                        Capsule().fill(selected ? (today ? Self.accent : Color.white) : Color.clear)
+                        Capsule().fill(selected ? (today ? Self.accent : Color.ink) : Color.clear)
                     )
                 HStack(spacing: 1.5) {
                     ForEach(colors.indices, id: \.self) { index in
@@ -176,7 +176,7 @@ struct MonthGridView: View {
             Image(systemName: symbol)
                 .font(.system(size: 9, weight: .bold))
                 .frame(width: 18, height: 16)
-                .background(Circle().fill(Color.white.opacity(0.08)))
+                .background(Circle().fill(Color.ink.opacity(0.08)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleStyle())
@@ -203,7 +203,7 @@ struct DayAgenda: View {
                         if let lunar {
                             Text("农历\(lunar.label)")
                                 .font(.system(size: 9.5))
-                                .foregroundStyle(.white.opacity(0.5))
+                                .foregroundStyle(Color.ink.opacity(0.5))
                             if let term = lunar.solarTerm {
                                 Text(term)
                                     .font(.system(size: 8.5, weight: .semibold))
@@ -224,7 +224,7 @@ struct DayAgenda: View {
                         .font(.system(size: 10.5, weight: .semibold))
                         .padding(.horizontal, 9)
                         .frame(height: 22)
-                        .background(Capsule().fill(Color.white.opacity(0.14)))
+                        .background(Capsule().fill(Color.ink.opacity(0.14)))
                 }
                 .buttonStyle(PressScaleStyle())
                 .help("在这一天新建日程（存到系统「日历」）")
@@ -235,10 +235,10 @@ struct DayAgenda: View {
                 VStack(spacing: 4) {
                     Image(systemName: "calendar.badge.checkmark")
                         .font(.system(size: 18, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.35))
+                        .foregroundStyle(Color.ink.opacity(0.35))
                     Text("这一天没有日程")
                         .font(.system(size: 10.5))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(Color.ink.opacity(0.45))
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .transition(.opacity)
@@ -266,7 +266,7 @@ struct DayAgenda: View {
             }
         }
         .animation(.easeOut(duration: 0.18), value: events.map { $0.id })
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.ink)
     }
 
     private func title(_ day: Date) -> String {
@@ -304,7 +304,7 @@ struct EventIslandEditor: View {
             }
             .padding(.horizontal, 8)
             .frame(height: 26)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.08)))
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.ink.opacity(0.08)))
             .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Self.orange.opacity(0.65), lineWidth: 1))
 
             HStack(spacing: 8) {
@@ -313,10 +313,10 @@ struct EventIslandEditor: View {
                 } label: {
                     Label("全天", systemImage: editor.allDay ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(editor.allDay ? Self.orange : Color.white.opacity(0.65))
+                        .foregroundStyle(editor.allDay ? Self.orange : Color.ink.opacity(0.65))
                         .padding(.horizontal, 8)
                         .frame(height: 22)
-                        .background(Capsule().fill(Color.white.opacity(editor.allDay ? 0.14 : 0.07)))
+                        .background(Capsule().fill(Color.ink.opacity(editor.allDay ? 0.14 : 0.07)))
                 }
                 .buttonStyle(PressScaleStyle())
                 DatePicker("", selection: $editor.start, displayedComponents: editor.allDay ? [.date] : [.date, .hourAndMinute])
@@ -326,7 +326,7 @@ struct EventIslandEditor: View {
                     .fixedSize()
                 Text("到")
                     .font(.system(size: 10))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(Color.ink.opacity(0.5))
                 DatePicker("", selection: $editor.end, displayedComponents: editor.allDay ? [.date] : [.date, .hourAndMinute])
                     .labelsHidden()
                     .datePickerStyle(.field)
@@ -379,7 +379,7 @@ struct EventIslandEditor: View {
                 } else {
                     Text("保存到系统「日历」，同一账户的其他设备也能看到")
                         .font(.system(size: 9.5))
-                        .foregroundStyle(.white.opacity(0.4))
+                        .foregroundStyle(Color.ink.opacity(0.4))
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
@@ -394,7 +394,7 @@ struct EventIslandEditor: View {
                 Button("取消") { withAnimation(Motion.page) { editor.cancel() } }
                     .buttonStyle(.plain)
                     .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(Color.ink.opacity(0.6))
                 Button {
                     withAnimation(Motion.page) { editor.commit() }
                 } label: {
@@ -402,13 +402,14 @@ struct EventIslandEditor: View {
                         .font(.system(size: 10.5, weight: .semibold))
                         .padding(.horizontal, 12)
                         .frame(height: 22)
+                        .foregroundStyle(Color.white)
                         .background(Capsule().fill(Self.orange))
                 }
                 .buttonStyle(PressScaleStyle())
             }
             .animation(.easeOut(duration: 0.2), value: editor.error)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.ink)
     }
 }
 
@@ -431,7 +432,7 @@ struct AgendaRow: View {
                 Text(subtitle(ongoing: ongoing))
                     .font(.system(size: 10, weight: .medium))
                     .monospacedDigit()
-                    .foregroundStyle(ongoing ? Color.green : Color.white.opacity(0.5))
+                    .foregroundStyle(ongoing ? Color.green : Color.ink.opacity(0.5))
                     .lineLimit(1)
             }
 
@@ -445,6 +446,7 @@ struct AgendaRow: View {
                         .font(.system(size: 10, weight: .bold))
                         .padding(.horizontal, 9)
                         .padding(.vertical, 3)
+                        .foregroundStyle(Color.white)
                         .background(Capsule().fill(Color.green.opacity(ongoing ? 0.85 : 0.35)))
                 }
                 .buttonStyle(.plain)
@@ -452,7 +454,7 @@ struct AgendaRow: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(ongoing ? 0.1 : 0.04)))
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.ink.opacity(ongoing ? 0.1 : 0.04)))
     }
 
     private func subtitle(ongoing: Bool) -> String {

@@ -42,7 +42,7 @@ struct PerformancePage: View {
                 ProgressView().controlSize(.small)
                 Text("正在统计…")
                     .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(Color.ink.opacity(0.6))
             }
         }
     }
@@ -86,7 +86,7 @@ struct PerformancePage: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.white.opacity(0.06)))
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.ink.opacity(0.06)))
                 .contentShape(Rectangle())
         }
         .buttonStyle(PerformanceCardStyle(color: Self.color(view)))
@@ -119,7 +119,7 @@ struct PerformancePage: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(title)
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(Color.ink.opacity(0.55))
                 Spacer(minLength: 0)
                 Text("\(Int((value * 100).rounded()))%")
                     .font(.system(size: 14, weight: .bold, design: .rounded))
@@ -131,10 +131,10 @@ struct PerformancePage: View {
                 .frame(height: 15)
             Text(detail)
                 .font(.system(size: 9, weight: .medium))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(Color.ink.opacity(0.5))
                 .lineLimit(1)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.ink)
     }
 
     private func rates(_ title: String, _ downSymbol: String, _ down: Double, _ upSymbol: String, _ up: Double, series: [Double], color: Color) -> some View {
@@ -142,7 +142,7 @@ struct PerformancePage: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(Color.ink.opacity(0.55))
                 Label(ByteFormat.rate(down), systemImage: downSymbol)
                 Label(ByteFormat.rate(up), systemImage: upSymbol)
             }
@@ -153,7 +153,7 @@ struct PerformancePage: View {
             Sparkline(values: series, maximum: nil, color: color)
                 .frame(height: 26)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.ink)
     }
 }
 
@@ -199,7 +199,7 @@ private struct PerformanceTabs: View {
                     }
                     Text(view.label)
                         .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(.white.opacity(selected ? 0.95 : 0.55))
+                        .foregroundStyle(Color.ink.opacity(selected ? 0.95 : 0.55))
                 }
                 if view != .overview {
                     Text(value(view))
@@ -207,14 +207,14 @@ private struct PerformanceTabs: View {
                         .monospacedDigit()
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                        .foregroundStyle(.white.opacity(selected ? 1 : 0.8))
+                        .foregroundStyle(Color.ink.opacity(selected ? 1 : 0.8))
                 }
             }
             .padding(.horizontal, 7)
             .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.white.opacity(selected ? 0.13 : 0.04))
+                    .fill(Color.ink.opacity(selected ? 0.13 : 0.04))
             )
             .overlay(alignment: .bottom) {
                 if selected {
@@ -249,7 +249,7 @@ private struct PerfRing: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.white.opacity(0.1), lineWidth: 6)
+            Circle().stroke(Color.ink.opacity(0.1), lineWidth: 6)
             Circle()
                 .trim(from: 0, to: CGFloat(min(max(value ?? 0, 0), 1)))
                 .stroke(AngularGradient(colors: [color.opacity(0.65), color], center: .center),
@@ -265,7 +265,7 @@ private struct PerfRing: View {
                     .minimumScaleFactor(0.6)
                 Text(unit)
                     .font(.system(size: 8.5))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(Color.ink.opacity(0.5))
                     .lineLimit(1)
             }
             .padding(.horizontal, 8)
@@ -285,7 +285,7 @@ private struct PerfRows: View {
                 HStack {
                     Text(rows[index].0)
                         .font(.system(size: 9.5))
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(Color.ink.opacity(0.5))
                     Spacer(minLength: 4)
                     Text(rows[index].1)
                         .font(.system(size: 10, weight: .bold))
@@ -307,12 +307,12 @@ private struct PerfSection: View {
         HStack {
             Text(title)
                 .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.55))
+                .foregroundStyle(Color.ink.opacity(0.55))
             Spacer()
             if !note.isEmpty {
                 Text(note)
                     .font(.system(size: 9))
-                    .foregroundStyle(.white.opacity(0.35))
+                    .foregroundStyle(Color.ink.opacity(0.35))
                     .lineLimit(1)
             }
         }
@@ -338,13 +338,13 @@ private struct PerfDetailLayout<Right: View>: View {
                 PerfRows(rows: rows)
             }
             .frame(width: 112)
-            Rectangle().fill(Color.white.opacity(0.08)).frame(width: 1)
+            Rectangle().fill(Color.ink.opacity(0.08)).frame(width: 1)
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 5) { right }
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.ink)
     }
 }
 
@@ -358,7 +358,7 @@ private struct MirrorChart: View {
         let top = max(up.max() ?? 0, down.max() ?? 0, 1)
         VStack(spacing: 1) {
             Sparkline(values: up, maximum: top, color: color)
-            Rectangle().fill(Color.white.opacity(0.12)).frame(height: 0.5)
+            Rectangle().fill(Color.ink.opacity(0.12)).frame(height: 0.5)
             Sparkline(values: down, maximum: top, color: color.opacity(0.6))
                 .scaleEffect(x: 1, y: -1)
         }
@@ -382,7 +382,7 @@ private struct UsageBar: View {
                 }
                 Spacer(minLength: 0)
             }
-            .background(Color.white.opacity(0.08))
+            .background(Color.ink.opacity(0.08))
             .clipShape(Capsule())
             .animation(.spring(response: 0.5, dampingFraction: 0.85), value: segments.map { $0.0 })
         }
@@ -401,7 +401,7 @@ private struct ProcessRows: View {
         if items.isEmpty {
             Text(empty)
                 .font(.system(size: 9.5))
-                .foregroundStyle(.white.opacity(0.4))
+                .foregroundStyle(Color.ink.opacity(0.4))
         } else {
             let top = max(items.map { $0.value }.max() ?? 1, 1e-9)
             VStack(spacing: 4) {
@@ -487,7 +487,7 @@ private struct MemoryDetail: View {
             ("App", sample.memoryApp, color),
             ("联动", sample.memoryWired, Color(red: 1.0, green: 0.62, blue: 0.3)),
             ("被压缩", sample.memoryCompressed, Color(red: 0.95, green: 0.82, blue: 0.3)),
-            ("缓存文件", sample.memoryCached, Color.white.opacity(0.35)),
+            ("缓存文件", sample.memoryCached, Color.ink.opacity(0.35)),
         ]
         PerfDetailLayout(
             ring: PerfRing(value: sample.memoryFraction, big: percent(sample.memoryFraction),
@@ -508,7 +508,7 @@ private struct MemoryDetail: View {
                         Circle().fill(parts[index].2).frame(width: 5, height: 5)
                         Text("\(parts[index].0) \(ByteFormat.size(parts[index].1))")
                             .font(.system(size: 8.5))
-                            .foregroundStyle(.white.opacity(0.6))
+                            .foregroundStyle(Color.ink.opacity(0.6))
                             .lineLimit(1)
                             .fixedSize()
                     }
@@ -546,13 +546,13 @@ private struct DiskDetail: View {
                 .frame(height: 34)
             PerfSection(title: "本机分区", note: performance.volumes.count > 3 ? "另有 \(performance.volumes.count - 3) 个" : "")
             if performance.volumes.isEmpty {
-                Text("正在统计…").font(.system(size: 9.5)).foregroundStyle(.white.opacity(0.4))
+                Text("正在统计…").font(.system(size: 9.5)).foregroundStyle(Color.ink.opacity(0.4))
             }
             ForEach(performance.volumes.prefix(3)) { volume in
                 HStack(spacing: 6) {
                     Image(systemName: volume.isInternal ? "internaldrive" : "externaldrive")
                         .font(.system(size: 9))
-                        .foregroundStyle(.white.opacity(0.6))
+                        .foregroundStyle(Color.ink.opacity(0.6))
                     Text(volume.name)
                         .font(.system(size: 10, weight: .semibold))
                         .lineLimit(1)
@@ -598,7 +598,7 @@ private struct NetworkDetail: View {
             PerfSection(title: "说明")
             Text("只统计物理网卡（Wi-Fi、有线），开 VPN 时不会重复计算。链路速率是网卡报告的协商速率，Wi-Fi 会随信号变化。")
                 .font(.system(size: 9))
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(Color.ink.opacity(0.45))
                 .fixedSize(horizontal: false, vertical: true)
         }
     }

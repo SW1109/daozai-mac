@@ -22,59 +22,59 @@ enum DisplayMode: String, CaseIterable, Identifiable {
     }
 }
 
-/// 收起状态刘海两侧未占翼时的常驻显示内容。
-enum CollapsedAccessory: String, CaseIterable, Identifiable {
-    case none
-    case date
-    case dateLunar
-    case lunar
-    case network
-    case pinnedQuota
-    /// 岛仔表情：听歌时跟着唱，久不操作会犯困、睡着。
-    case pet
-
-    var id: String { rawValue }
-
-    var title: String {
-        switch self {
-        case .none: return "不显示"
-        case .date: return "日期"
-        case .dateLunar: return "日期与农历"
-        case .lunar: return "农历"
-        case .network: return "实时网速"
-        case .pinnedQuota: return "置顶 AI 额度"
-        case .pet: return "岛仔表情"
-        }
-    }
-
-    var isDate: Bool { self == .date || self == .dateLunar || self == .lunar }
-}
-
 /// 岛体外观皮肤。先只做两款：深色（和刘海融为一体）与毛玻璃（透出身后的桌面）。
+/// 岛体外观皮肤，和岛仔的五款一一对应（rawValue 沿用旧版，已保存的设置不受影响）。
 enum IslandSkin: String, CaseIterable, Identifiable {
     case classicBlack
+    case cream
+    case glassLight
     case darkGlass
+    case fluid
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .classicBlack: return "深色"
-        case .darkGlass: return "毛玻璃"
+        case .classicBlack: return "经典"
+        case .cream: return "奶油"
+        case .glassLight: return "毛玻璃·浅"
+        case .darkGlass: return "毛玻璃·深"
+        case .fluid: return "悬浮云"
         }
     }
 
     var detail: String {
         switch self {
         case .classicBlack: return "纯黑岛体，和刘海融为一体"
+        case .cream: return "暖白底色配深棕文字，柔和明亮"
+        case .glassLight: return "浅色磨砂玻璃，透出桌面颜色，文字为深色"
         case .darkGlass: return "刘海一带保持纯黑，下方透出桌面"
+        case .fluid: return "半透明灰底随封面换色，光晕跟随鼠标。作者：啵（@hanhb123）"
         }
     }
+
+    /// 浅色底：有刘海的屏幕上，刘海本身仍是黑色的，会显示成岛中间的一块黑。
+    var isLight: Bool { self == .cream || self == .glassLight }
 
     /// 旧版本保存过的其他皮肤一律归到毛玻璃。
     static func migrate(_ raw: String?) -> IslandSkin {
         guard let raw else { return .darkGlass }
         return IslandSkin(rawValue: raw) ?? .darkGlass
+    }
+}
+
+/// 岛体轮廓：刘海（顶部两侧向外翻，像屏幕刘海融进顶边）或胶囊（四角圆润）。对应岛仔 IslandShape。
+enum IslandOutline: String, CaseIterable, Identifiable {
+    case notch
+    case pill
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .notch: return "刘海"
+        case .pill: return "胶囊"
+        }
     }
 }
 
@@ -193,7 +193,13 @@ final class Preferences: ObservableObject {
         didSet { defaults.set(settingsAppearance.rawValue, forKey: Keys.settingsAppearance) }
     }
     @Published var skin: IslandSkin {
-        didSet { defaults.set(skin.rawValue, forKey: Keys.skin) }
+        didSet {
+            defaults.set(skin.rawValue, forKey: Keys.skin)
+            IslandPalette.apply(skin)
+        }
+    }
+    @Published var islandOutline: IslandOutline {
+        didSet { defaults.set(islandOutline.rawValue, forKey: Keys.islandOutline) }
     }
     @Published var islandScale: IslandScale {
         didSet { defaults.set(islandScale.rawValue, forKey: Keys.islandScale) }
@@ -217,8 +223,13 @@ final class Preferences: ObservableObject {
     @Published var showUnreadWings: Bool {
         didSet { defaults.set(showUnreadWings, forKey: Keys.showUnreadWings) }
     }
-    @Published var collapsedAccessory: CollapsedAccessory {
-        didSet { defaults.set(collapsedAccessory.rawValue, forKey: Keys.collapsedAccessory) }
+    /// 收起时常驻在刘海旁边的组件（按顺序；不在列表里的不显示）。
+    @Published var residentItems: [ResidentItem] {
+        didSet { defaults.set(residentItems.map { $0.rawValue }, forKey: Keys.residentItems) }
+    }
+    /// 常驻显示哪几台蓝牙设备（设备 ID，最多两台）；为空时自动选已连接、有电量的前两台。
+    @Published var residentBluetooth: [String] {
+        didSet { defaults.set(residentBluetooth, forKey: Keys.residentBluetooth) }
     }
     @Published var peekOnTrackChange: Bool {
         didSet { defaults.set(peekOnTrackChange, forKey: Keys.peekOnTrackChange) }
@@ -250,6 +261,39 @@ final class Preferences: ObservableObject {
     /// 选了「岛仔表情」时，听歌也由岛仔来唱（不显示封面）。
     @Published var petSingsAlong: Bool {
         didSet { defaults.set(petSingsAlong, forKey: Keys.petSingsAlong) }
+    }
+    /// 时间用 12 小时制。
+    @Published var clock12h: Bool {
+        didSet {
+            defaults.set(clock12h, forKey: Keys.clock12h)
+            syncClock()
+        }
+    }
+    /// 时间前面加时段：0 不加；1 上午 / 下午；2 凌晨、上午、中午、下午、傍晚、晚上。
+    @Published var clockPeriod: Int {
+        didSet {
+            defaults.set(clockPeriod, forKey: Keys.clockPeriod)
+            syncClock()
+        }
+    }
+    /// 时间显示到秒。
+    @Published var clockSeconds: Bool {
+        didSet {
+            defaults.set(clockSeconds, forKey: Keys.clockSeconds)
+            syncClock()
+        }
+    }
+    /// 极简模式：收起时贴合刘海，不显示常驻组件、封面和单行歌词。
+    @Published var minimalIsland: Bool {
+        didSet { defaults.set(minimalIsland, forKey: Keys.minimalIsland) }
+    }
+    /// 把标为已读 / 未读、移到回收站、恢复同步到邮箱服务器（默认只在本机整理）。
+    @Published var mailSyncOperations: Bool {
+        didSet { defaults.set(mailSyncOperations, forKey: Keys.mailSyncOperations) }
+    }
+    /// 邮件验证码多久后自动遮住（秒，0 = 不遮）。
+    @Published var mailCodeHide: Int {
+        didSet { defaults.set(mailCodeHide, forKey: Keys.mailCodeHide) }
     }
     /// 外接屏上的胶囊收起静止时缓慢左右移动几个像素，减轻 OLED 屏的残影。
     @Published var oledShift: Bool {
@@ -340,6 +384,7 @@ final class Preferences: ObservableObject {
         static let settingsAppearance = "settingsAppearance"
         static let skin = "skin"
         static let islandScale = "islandScale"
+        static let islandOutline = "islandOutline"
         static let wingDirection = "wingDirection"
         static let pillHorizontalPosition = "pillHorizontalPosition"
         static let albumAmbientGlow = "albumAmbientGlow"
@@ -347,6 +392,8 @@ final class Preferences: ObservableObject {
         static let showMusicWings = "showMusicWings"
         static let showUnreadWings = "showUnreadWings"
         static let collapsedAccessory = "collapsedAccessory"
+        static let residentItems = "residentItems"
+        static let residentBluetooth = "residentBluetooth"
         static let peekOnTrackChange = "peekOnTrackChange"
         static let peekOnPowerChange = "peekOnPowerChange"
         static let peekOnVolumeChange = "peekOnVolumeChange"
@@ -357,6 +404,12 @@ final class Preferences: ObservableObject {
         static let mailCodeOnly = "mailCodeOnly"
         static let musicVolumeControl = "musicVolumeControl"
         static let petSingsAlong = "petSingsAlong"
+        static let clock12h = "clock12h"
+        static let clockPeriod = "clockPeriod"
+        static let clockSeconds = "clockSeconds"
+        static let minimalIsland = "minimalIsland"
+        static let mailSyncOperations = "mailSyncOperations"
+        static let mailCodeHide = "mailCodeHide"
         static let oledShift = "oledShift"
         static let batteryLowThreshold = "batteryLowThreshold"
         static let hoverDelay = "hoverDelay"
@@ -380,6 +433,10 @@ final class Preferences: ObservableObject {
         static let readMessages = "readMessages"
     }
 
+    private func syncClock() {
+        ClockOptions.current = ClockOptions(twelveHour: clock12h, period: clockPeriod, seconds: clockSeconds)
+    }
+
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         displayMode = DisplayMode(rawValue: defaults.string(forKey: Keys.displayMode) ?? "") ?? .notchFirst
@@ -388,13 +445,21 @@ final class Preferences: ObservableObject {
         settingsAppearance = SettingsAppearance(rawValue: defaults.string(forKey: Keys.settingsAppearance) ?? "") ?? .system
         skin = IslandSkin.migrate(defaults.string(forKey: Keys.skin))
         islandScale = IslandScale(rawValue: defaults.string(forKey: Keys.islandScale) ?? "") ?? .standard
+        islandOutline = IslandOutline(rawValue: defaults.string(forKey: Keys.islandOutline) ?? "") ?? .notch
         wingDirection = WingDirection(rawValue: defaults.string(forKey: Keys.wingDirection) ?? "") ?? .leftOnly
         pillHorizontalPosition = PillHorizontalPosition(rawValue: defaults.string(forKey: Keys.pillHorizontalPosition) ?? "") ?? .center
         albumAmbientGlow = defaults.object(forKey: Keys.albumAmbientGlow) as? Bool ?? true
         showCollapsedWings = defaults.object(forKey: Keys.showCollapsedWings) as? Bool ?? true
         showMusicWings = defaults.object(forKey: Keys.showMusicWings) as? Bool ?? true
         showUnreadWings = defaults.object(forKey: Keys.showUnreadWings) as? Bool ?? true
-        collapsedAccessory = CollapsedAccessory(rawValue: defaults.string(forKey: Keys.collapsedAccessory) ?? "") ?? .none
+        if let saved = defaults.stringArray(forKey: Keys.residentItems) {
+            var seen = Set<ResidentItem>()
+            residentItems = saved.compactMap(ResidentItem.init(rawValue:)).filter { seen.insert($0).inserted }
+        } else {
+            // 旧版只能选一样：换算过来，之后就用新的列表。
+            residentItems = ResidentItem.migrate(accessory: defaults.string(forKey: Keys.collapsedAccessory))
+        }
+        residentBluetooth = defaults.stringArray(forKey: Keys.residentBluetooth) ?? []
         peekOnTrackChange = defaults.object(forKey: Keys.peekOnTrackChange) as? Bool ?? true
         peekOnPowerChange = defaults.object(forKey: Keys.peekOnPowerChange) as? Bool ?? true
         peekOnVolumeChange = defaults.object(forKey: Keys.peekOnVolumeChange) as? Bool ?? true
@@ -405,6 +470,12 @@ final class Preferences: ObservableObject {
         mailCodeOnly = defaults.object(forKey: Keys.mailCodeOnly) as? Bool ?? false
         musicVolumeControl = defaults.object(forKey: Keys.musicVolumeControl) as? Bool ?? true
         petSingsAlong = defaults.object(forKey: Keys.petSingsAlong) as? Bool ?? true
+        clock12h = defaults.object(forKey: Keys.clock12h) as? Bool ?? false
+        clockPeriod = defaults.object(forKey: Keys.clockPeriod) as? Int ?? 0
+        clockSeconds = defaults.object(forKey: Keys.clockSeconds) as? Bool ?? false
+        minimalIsland = defaults.object(forKey: Keys.minimalIsland) as? Bool ?? false
+        mailSyncOperations = defaults.object(forKey: Keys.mailSyncOperations) as? Bool ?? false
+        mailCodeHide = defaults.object(forKey: Keys.mailCodeHide) as? Int ?? 0
         oledShift = defaults.object(forKey: Keys.oledShift) as? Bool ?? false
         batteryLowThreshold = defaults.object(forKey: Keys.batteryLowThreshold) as? Int ?? 20
         hoverDelay = defaults.object(forKey: Keys.hoverDelay) as? Double ?? 0.2
@@ -431,6 +502,8 @@ final class Preferences: ObservableObject {
         reminderLeadMinutes = defaults.object(forKey: Keys.reminderLeadMinutes) as? Int ?? 5
         autoCopyCodes = defaults.object(forKey: Keys.autoCopyCodes) as? Bool ?? false
         readMessages = defaults.object(forKey: Keys.readMessages) as? Bool ?? false
+        syncClock()
+        IslandPalette.apply(skin)
     }
 
     // MARK: - 展开页面排序与显隐

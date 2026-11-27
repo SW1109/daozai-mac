@@ -489,7 +489,12 @@ enum SelfTest {
                 && mailLines[5].text == "电费 120 元" && mailLines[9].text == "温馨提示")
         check("编号识别不把「3.14」这样的数字当列表", MailFormat.isNumbered("1. 第一步") && MailFormat.isNumbered("二、说明") && !MailFormat.isNumbered("3.14 元"))
         check("正文里的链接", MailFormat.links("详情见 https://example.com/a?b=1 或 http://example.org").count == 2)
-        check("常驻显示选项：日期类", CollapsedAccessory.date.isDate && CollapsedAccessory.lunar.isDate && !CollapsedAccessory.network.isDate)
+        check("常驻组件：旧设置换算", ResidentItem.migrate(accessory: "dateLunar") == [.date, .lunar]
+              && ResidentItem.migrate(accessory: "pinnedQuota") == [.quota] && ResidentItem.migrate(accessory: "none").isEmpty
+              && ResidentItem.migrate(accessory: nil).isEmpty)
+        check("常驻组件：量文字宽度", ResidentFormat.width("11月27日", size: 11, weight: .semibold) > ResidentFormat.width("1日", size: 11, weight: .semibold)
+              && ResidentFormat.width("", size: 11, weight: .semibold) <= 2)
+        check("常驻组件：点击打开的页都存在", ResidentItem.allCases.allSatisfy { $0.page == nil || IslandPage.allCases.contains($0.page!) })
         check("OLED 像素偏移：0 → 3 → -3 → 0，每步 1 像素",
               (0...12).map { IslandWindowController.oledOffset($0) } == [0, 1, 2, 3, 2, 1, 0, -1, -2, -3, -2, -1, 0])
         let coverSongs: [[String: Any]] = [
@@ -721,6 +726,126 @@ enum SelfTest {
         check("回来先睁眼", pet.state == .waking)
         pet.react(.satisfied)
         check("喝水反馈优先", pet.state == .satisfied)
+
+        print("▸ 时间格式（用例移植自岛仔 ui_tests.rs）")
+        do {
+            var o = ClockOptions()
+            check("默认 24 小时、不带秒", o.text(parsing: "23:59:58") == "23:59")
+            o.seconds = true
+            check("显示秒", [("00:00:00", "00:00:00"), ("23:59:59", "23:59:59"), ("13:05", "13:05:00"), ("invalid", "--:--:--")]
+                .allSatisfy { o.text(parsing: $0.0) == $0.1 })
+            o.twelveHour = true; o.period = 1
+            check("12 小时 + 上午下午 + 秒", [("00:00:01", "上午 12:00:01"), ("12:00:00", "下午 12:00:00"), ("13:05:08", "下午 1:05:08")]
+                .allSatisfy { o.text(parsing: $0.0) == $0.1 })
+            o.period = 2
+            check("细分时段", o.text(parsing: "23:59:59") == "晚上 11:59:59")
+            o = ClockOptions(twelveHour: true, period: 0, seconds: false)
+            check("12 小时制零点、深夜", o.text(parsing: "00:00") == "12:00" && o.text(parsing: "23:59") == "11:59")
+            o.period = 1
+            check("上午 / 下午边界", [("00:00:00", "上午 12:00"), ("11:59:00", "上午 11:59"), ("12:00:00", "下午 12:00"), ("13:05:00", "下午 1:05"), ("23:59:00", "下午 11:59")]
+                .allSatisfy { o.text(parsing: $0.0) == $0.1 })
+            var twelveOK = true
+            for twelve in [true, false] {
+                let p = ClockOptions(twelveHour: twelve, period: 2, seconds: false)
+                for (time, label) in [("00:00", "凌晨"), ("05:59", "凌晨"), ("06:00", "上午"), ("10:59", "上午"), ("11:00", "中午"), ("12:59", "中午"),
+                                      ("13:00", "下午"), ("16:59", "下午"), ("17:00", "傍晚"), ("18:59", "傍晚"), ("19:00", "晚上"), ("23:59", "晚上")] {
+                    if !p.text(parsing: time).hasPrefix(label + " ") { twelveOK = false }
+                }
+                if p.text(parsing: "19:30") != (twelve ? "晚上 7:30" : "晚上 19:30") { twelveOK = false }
+            }
+            check("凌晨、上午、中午、下午、傍晚、晚上的分界", twelveOK)
+        }
+
+        print("▸ 会议邀请（用例移植自岛仔 mail.rs）")
+        do {
+            let ics = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:demo-1@example.com\r\nSUMMARY:产品评审会\r\nDTSTART;TZID=Asia/Shanghai:20261030T143000\r\nDTEND;TZID=Asia/Shanghai:20261030T153000\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+            let m = MailCalendar.meeting(ics)
+            let expect = ISO8601DateFormatter().date(from: "2026-10-30T06:30:00Z")!
+            check("标题、开始、结束（带时区）", m?.title == "产品评审会" && m?.start == expect && m?.end == expect.addingTimeInterval(3600) && m?.uid == "demo-1@example.com")
+            let mixed1 = MailCalendar.meeting("BEGIN:VEVENT\nDTSTART;TZID=Asia/Shanghai:20261030T143000\nDTEND:20261030T073000Z\nEND:VEVENT")
+            let mixed2 = MailCalendar.meeting("BEGIN:VEVENT\nDTSTART:20261030T063000Z\nDTEND;TZID=Asia/Shanghai:20261030T153000\nEND:VEVENT")
+            check("结束时间各用各的时区", mixed1?.end == mixed1.map { $0.start.addingTimeInterval(3600) } && mixed2?.end == mixed2.map { $0.start.addingTimeInterval(3600) })
+            check("缺失或无效的结束时间留空，不猜时长", ["", "DTEND:20261030T060000Z\n", "DTEND:invalid\n", "DTEND;TZID=Unknown/Zone:20261030T153000\n"].allSatisfy { end in
+                MailCalendar.meeting("BEGIN:VEVENT\nDTSTART:20261030T063000Z\n\(end)END:VEVENT").map { $0.end == nil } ?? false
+            })
+            let event = "BEGIN:VEVENT\nUID:cancelled\nDTSTART:20261101T060000Z\nSTATUS:CANCELLED\nEND:VEVENT"
+            check("取消的会议不算", MailCalendar.meetings(event).isEmpty
+                  && MailCalendar.meetings("BEGIN:VCALENDAR\nMETHOD:CANCEL\n" + event.replacingOccurrences(of: "STATUS:CANCELLED\n", with: "") + "\nEND:VCALENDAR").isEmpty)
+            check("提醒里的标题不顶替会议标题", MailCalendar.meeting("BEGIN:VEVENT\nDTSTART:20261101T060000Z\nBEGIN:VALARM\nSUMMARY:闹钟文案\nEND:VALARM\nSUMMARY:正式会议\nEND:VEVENT")?.title == "正式会议")
+            check("折行", MailCalendar.meeting("BEGIN:VEVENT\nDTSTART:20261101T060000Z\nSUMMARY:项目\n  评审\nEND:VEVENT")?.title == "项目 评审"
+                  && MailCalendar.meeting("BEGIN:VCALENDAR\nBEGIN:VEVENT\nSUMMARY:Design s\n ync\nDTSTART:20261030T063000Z\nEND:VEVENT\nEND:VCALENDAR\n")?.title == "Design sync")
+            check("其他时区按它自己的偏移", MailCalendar.meeting("BEGIN:VEVENT\nSUMMARY:跨时区会议\nDTSTART;TZID=America/New_York:20261030T090000\nEND:VEVENT\n")?.start
+                  == ISO8601DateFormatter().date(from: "2026-10-30T13:00:00Z")
+                  && MailCalendar.meeting("BEGIN:VEVENT\nDTSTART;TZID=Unknown/Zone:20261030T090000\nEND:VEVENT\n") == nil)
+            if let allDay = MailCalendar.meeting("BEGIN:VEVENT\nUID:all-day\nSUMMARY:全天\nDTSTART;VALUE=DATE:20261103\nDTEND;VALUE=DATE:20261105\nEND:VEVENT"), let end = allDay.end {
+                check("全天日程，结束是开区间", allDay.allDay && end.timeIntervalSince(allDay.start) == 2 * 86400)
+            } else {
+                check("全天日程，结束是开区间", false)
+            }
+            check("没有日历部分就没有会议", MailCalendar.meeting("") == nil && MailCalendar.meeting("会议时间：10月30日 14:30") == nil
+                  && MailCalendar.meeting("BEGIN:VEVENT\nSUMMARY:放假\nDTSTART;VALUE=DATE:20261030\nEND:VEVENT\n")?.allDay == true)
+            let raw = "From: a@b.c\r\nSubject: 邀请\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=XYZ\r\n\r\n--XYZ\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n会议邀请见附件\r\n--XYZ\r\nContent-Type: text/calendar; charset=utf-8; method=REQUEST\r\n\r\n\(ics)\r\n--XYZ--\r\n"
+            let parsed = MIME.parse(Data(raw.utf8))
+            check("从邮件里取出日历部分", parsed.calendar.contains("产品评审会") && MailCalendar.meeting(parsed.calendar)?.title == "产品评审会"
+                  && parsed.summary == "会议邀请见附件")
+        }
+
+        print("▸ 验证码遮挡（用例移植自岛仔 mail_privacy.rs）")
+        check("写明的有效期", MailPrivacy.explicitLifetime(subject: "验证码 123456 有效期为30秒", body: "", code: "123456") == 30
+              && MailPrivacy.explicitLifetime(subject: "", body: "Your verification code 123456 is valid for 5 minutes.", code: "123456") == 300)
+        check("会员有效期、矛盾、过长的不算", MailPrivacy.explicitLifetime(subject: "验证码 123456", body: "会员有效期30分钟", code: "123456") == nil
+              && MailPrivacy.explicitLifetime(subject: "验证码 123456，会员有效期30分钟", body: "", code: "123456") == nil
+              && MailPrivacy.explicitLifetime(subject: "验证码 123456 有效期为30秒，有效期为5分钟", body: "", code: "123456") == nil
+              && MailPrivacy.explicitLifetime(subject: "验证码 123456 有效期999小时", body: "", code: "123456") == nil)
+        check("遮住各种写法", !MailPrivacy.mask("123456 and 1 2 3-4 5 6", code: "123456").contains("1")
+              && [("验证码 １２３４５６", "123456"), ("验证码 12\u{200b}3456", "123456"), ("验证码 123456", "123 456"), ("验证码 ＡＢＣ－１２３", "ABC-123")]
+                .allSatisfy { MailPrivacy.mask($0.0, code: $0.1) == "验证码 ••••••" })
+        do {
+            let base = Date(timeIntervalSince1970: 1_000_000)
+            var item = MailItem(accountID: "a", accountEmail: "a@b.c", uid: 1, from: "x", subject: "验证码 123456 有效期为30秒", date: base, code: "123456", summary: "")
+            item.codeLifetime = 30
+            item.seenAt = base
+            check("启动时读到的旧邮件一开始就遮住", MailPrivacy.hidden(item, now: base, limit: 60, revealedUntil: nil))
+            item.arrivedNew = true
+            check("新到的按有效期遮住", !MailPrivacy.hidden(item, now: base.addingTimeInterval(29), limit: 60, revealedUntil: nil)
+                  && MailPrivacy.hidden(item, now: base.addingTimeInterval(30), limit: 60, revealedUntil: nil))
+            check("点一下显示 15 秒", !MailPrivacy.hidden(item, now: base.addingTimeInterval(40), limit: 60, revealedUntil: base.addingTimeInterval(55))
+                  && MailPrivacy.hidden(item, now: base.addingTimeInterval(55), limit: 60, revealedUntil: base.addingTimeInterval(55)))
+            item.codeLifetime = nil
+            check("没写有效期时按设置，最少 15 秒", !MailPrivacy.hidden(item, now: base.addingTimeInterval(14), limit: 15, revealedUntil: nil)
+                  && MailPrivacy.hidden(item, now: base.addingTimeInterval(15), limit: 15, revealedUntil: nil)
+                  && !MailPrivacy.hidden(item, now: base.addingTimeInterval(9999), limit: 0, revealedUntil: nil))
+        }
+
+        print("▸ 邮件整理（IMAP）")
+        let listed = [
+            IMAPResponse(line: #"* LIST (\HasNoChildren \Trash) "/" "Deleted Messages""#, literals: []),
+            IMAPResponse(line: #"* LIST (\HasNoChildren) "/" INBOX"#, literals: []),
+            IMAPResponse(line: #"* LIST (\Noselect) "." {0}"#, literals: [Data("[Gmail]".utf8)]),
+            IMAPResponse(line: #"* LIST () NIL "&XfJSIJZk-""#, literals: []),
+        ].compactMap { IMAPConnection.parseList($0) }
+        check("解析文件夹列表", listed.count == 4 && listed[0].name == "Deleted Messages" && listed[0].attributes.contains(#"\Trash"#)
+              && listed[1].name == "INBOX" && listed[2].name == "[Gmail]" && !listed[2].selectable && listed[3].name == "&XfJSIJZk-")
+        check("中文文件夹名编码", IMAPConnection.modifiedUTF7("已删除") == "&XfJSIJZk-" && IMAPConnection.decodeModifiedUTF7("&XfJSIJZk-") == "已删除"
+              && IMAPConnection.modifiedUTF7("A&B") == "A&-B" && IMAPConnection.decodeModifiedUTF7("A&-B") == "A&B")
+        check("移动后的新 UID", IMAPConnection.copyUID("* OK [COPYUID 38505 304 3956] Done") == 3956
+              && IMAPConnection.copyUID("D003 OK [COPYUID 1 2:3 7:8] Done") == nil && IMAPConnection.copyUID("D003 OK Done") == nil)
+        check("回收站显示名", MailOps.displayName("[Gmail]/Trash") == "Trash" && MailOps.displayName("&XfJSIJZk-") == "已删除")
+
+        print("▸ 胶囊形状")
+        do {
+            let rows = IslandShape.sections(body: CGRect(x: 0, y: 0, width: 200, height: 32), flare: 0, flareHeight: 0.5, radius: 16, topLeft: 16, topRight: 0)
+            let top = rows.first
+            check("左上圆、右上直角", top.map { $0.left > 15 && $0.right == 200 } ?? false
+                  && rows.allSatisfy { $0.left >= 0 && $0.right <= 200 }
+                  && zip(rows, rows.dropFirst()).allSatisfy { $0.y <= $1.y })
+        }
+
+        print("▸ 皮肤")
+        check("五款皮肤", IslandSkin.allCases.count == 5 && IslandSkin.migrate("darkGlass") == .darkGlass && IslandSkin.migrate("cream") == .cream
+              && IslandSkin.migrate("removed") == .darkGlass)
+        check("浅色皮肤用深色文字", IslandPalette.for(.cream).light && IslandPalette.for(.glassLight).light
+              && !IslandPalette.for(.fluid).light && IslandPalette.for(.classicBlack).ink == Color.white)
 
         print("▸ 小岛交互")
         check("岛上每一页都能找到对应的设置", IslandPage.allCases.allSatisfy { page in

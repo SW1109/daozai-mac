@@ -11,12 +11,12 @@ struct DevicesPage: View {
             VStack(spacing: 6) {
                 Image(systemName: "headphones")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(Color.ink.opacity(0.5))
                 Text(bluetooth.ready ? "没有已连接的蓝牙设备" : "正在读取蓝牙设备…")
                     .font(.system(size: 13, weight: .semibold))
                 Text("耳机、键盘、鼠标连上后会显示电量")
                     .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(Color.ink.opacity(0.5))
             }
         } else {
             ScrollView(.vertical, showsIndicators: false) {
@@ -27,7 +27,7 @@ struct DevicesPage: View {
                     if !bluetooth.recentlyDisconnected.isEmpty {
                         Text("最近断开")
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.4))
+                            .foregroundStyle(Color.ink.opacity(0.4))
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.top, 2)
                         ForEach(bluetooth.recentlyDisconnected) { record in
@@ -43,7 +43,7 @@ struct DevicesPage: View {
                                     .font(.system(size: 10))
                                     .monospacedDigit()
                             }
-                            .foregroundStyle(.white.opacity(0.45))
+                            .foregroundStyle(Color.ink.opacity(0.45))
                             .padding(.horizontal, 10)
                         }
                     }
@@ -77,14 +77,14 @@ struct DeviceRow: View {
                 } else {
                     Text("已连接 · 设备没有报告电量")
                         .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(Color.ink.opacity(0.45))
                 }
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.07)))
+        .background(RoundedRectangle(cornerRadius: 9).fill(Color.ink.opacity(0.07)))
     }
 }
 
@@ -104,10 +104,10 @@ struct BatteryMeter: View {
             if let label {
                 Text(label)
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(Color.ink.opacity(0.5))
             }
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.15))
+                Capsule().fill(Color.ink.opacity(0.15))
                 Capsule().fill(color)
                     .frame(width: max(3, 34 * CGFloat(level) / 100))
             }

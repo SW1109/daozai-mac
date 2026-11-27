@@ -12,12 +12,14 @@ struct TodayPage: View {
         let lunar = LunarCache.shared.info(for: clock.now)
         HStack(alignment: .center, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(Formatters.time.string(from: clock.now))
-                    .font(.system(size: 40, weight: .semibold, design: .rounded))
+                Text(ClockOptions.current.text(clock.now))
+                    .font(.system(size: ClockOptions.current.seconds || ClockOptions.current.period != 0 ? 30 : 40, weight: .semibold, design: .rounded))
                     .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                 Text(Formatters.fullDate.string(from: clock.now))
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(Color.ink.opacity(0.6))
                 if let next = calendar.events.first(where: { !$0.isAllDay && $0.end > clock.now }) {
                     Button {
                         onSelectPage?(.agenda)
@@ -29,7 +31,7 @@ struct TodayPage: View {
                             Circle().fill(next.color).frame(width: 6, height: 6)
                         }
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.75))
+                        .foregroundStyle(Color.ink.opacity(0.75))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
@@ -75,7 +77,7 @@ struct TodayPage: View {
                             .font(.system(size: 12, weight: .medium))
                             .monospacedDigit()
                     }
-                    .foregroundStyle(.white.opacity(0.75))
+                    .foregroundStyle(Color.ink.opacity(0.75))
                 }
                 // 已连接的耳机电量（只显示第一个有电量的设备）。
                 if let device = bluetooth.connected.first(where: { $0.hasBattery }), let summary = device.batterySummary {
@@ -87,7 +89,7 @@ struct TodayPage: View {
                             Text(summary).monospacedDigit()
                         }
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .foregroundStyle(Color.ink.opacity(0.7))
                         .lineLimit(1)
                         .contentShape(Rectangle())
                     }

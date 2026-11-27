@@ -13,6 +13,9 @@ struct CollapsedView: View {
     @ObservedObject var quota: QuotaService
     @ObservedObject var focus: FocusTimer
     @ObservedObject var health: HealthService
+    @ObservedObject var weather: WeatherService
+    @ObservedObject var bluetooth: BluetoothService
+    @ObservedObject var battery: BatteryService
     let metrics: IslandMetrics
 
     private var isPlaying: Bool { player.current?.isPlaying ?? false }
@@ -60,9 +63,18 @@ struct CollapsedView: View {
     @ViewBuilder
     private var leftWing: some View {
         HStack(spacing: 7) {
-            leftContent
-                .id(wingMode)
-                .transition(.opacity.combined(with: .scale(scale: 0.7)))
+            HStack(spacing: ResidentFormat.spacing) {
+                if wingMode != .none || (metrics.showsLyricInBar && metrics.residentLeft.isEmpty) {
+                    leftContent
+                        .id(wingMode)
+                        .transition(.opacity.combined(with: .scale(scale: 0.7)))
+                }
+                ForEach(metrics.residentLeft) { item in
+                    resident(item)
+                        .transition(.opacity.combined(with: .scale(scale: 0.8)))
+                }
+            }
+            .fixedSize()
             if metrics.showsLyricInBar, let line = lyrics.collapsedLine {
                 CollapsedLyricRow(text: line, alignment: .leading)
                     .frame(maxWidth: .infinity)
@@ -73,6 +85,7 @@ struct CollapsedView: View {
         .padding(.trailing, metrics.showsLyricInBar ? 8 : 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .animation(Motion.page, value: wingMode)
+        .animation(Motion.page, value: metrics.residentLeft)
     }
 
     @ViewBuilder
@@ -95,29 +108,6 @@ struct CollapsedView: View {
                     if leftOnly { UnreadCountPill(text: unread.totalText) }
                 }
             }
-        case .network:
-            if let sample = performance.latest {
-                if leftOnly {
-                    VStack(alignment: .leading, spacing: 0) {
-                        rate("arrow.down", .cyan, sample.download)
-                        rate("arrow.up", .purple, sample.upload)
-                    }
-                } else {
-                    rate("arrow.down", .cyan, sample.download)
-                }
-            }
-        case .pinnedQuota:
-            if let pinned = quota.pinnedDisplay {
-                let c = pinned.account.displayTint
-                HStack(spacing: 4) {
-                    Circle().fill(Color(red: c.0, green: c.1, blue: c.2)).frame(width: 6, height: 6)
-                    Text(pinned.account.alias)
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.88))
-                        .lineLimit(1)
-                    if leftOnly { quotaValue(pinned.snapshot) }
-                }
-            }
         case .focus:
             HStack(spacing: 5) {
                 Image(systemName: focus.phase == .focus ? "timer" : "cup.and.saucer.fill")
@@ -137,16 +127,6 @@ struct CollapsedView: View {
             }
             .font(.system(size: 11, weight: .bold))
             .symbolEffect(.pulse, isActive: !Motion.reduced)
-        case .date:
-            residentDate
-        case .pet:
-            HStack(spacing: 4) {
-                PetView(pet: model.pet, height: max(16, min(metrics.band - 6, 26)))
-                if leftOnly && isPlaying {
-                    EqualizerBars(playing: true, color: equalizerColor)
-                        .scaleEffect(0.8)
-                }
-            }
         case .none:
             // 只有歌词时，左边放一个小律动条，表示是正在播放的歌词。
             if metrics.showsLyricInBar {
@@ -160,40 +140,37 @@ struct CollapsedView: View {
 
     @ViewBuilder
     private var rightWing: some View {
-        Group {
-            switch wingMode {
-            case .musicAndUnread:
-                if let first = unread.items.first { UnreadAppIcon(item: first, size: iconSize, dot: true) }
-            case .unread:
-                UnreadCountPill(text: unread.totalText)
-            case .music:
-                EqualizerBars(playing: isPlaying, color: equalizerColor)
-            case .network:
-                if let sample = performance.latest { rate("arrow.up", .purple, sample.upload) }
-            case .pinnedQuota:
-                if let pinned = quota.pinnedDisplay { quotaValue(pinned.snapshot) }
-            case .focus:
-                focusClock
-            case .health:
-                Text(health.waterPending ? "喝水" : "起身")
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(health.waterPending ? Color.cyan : Color.green)
-            case .date:
-                residentDateRight
-            case .pet:
-                if isPlaying {
-                    EqualizerBars(playing: true, color: equalizerColor)
-                        .scaleEffect(0.8)
-                }
-            case .none:
-                EmptyView()
+        HStack(spacing: ResidentFormat.spacing) {
+            ForEach(metrics.residentRight) { item in
+                resident(item)
+                    .transition(.opacity.combined(with: .scale(scale: 0.8)))
             }
+            Group {
+                switch wingMode {
+                case .musicAndUnread:
+                    if let first = unread.items.first { UnreadAppIcon(item: first, size: iconSize, dot: true) }
+                case .unread:
+                    UnreadCountPill(text: unread.totalText)
+                case .music:
+                    EqualizerBars(playing: isPlaying, color: equalizerColor)
+                case .focus:
+                    focusClock
+                case .health:
+                    Text(health.waterPending ? "喝水" : "起身")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(health.waterPending ? Color.cyan : Color.green)
+                case .none:
+                    EmptyView()
+                }
+            }
+            .id(wingMode)
+            .transition(.opacity.combined(with: .scale(scale: 0.7)))
         }
+        .fixedSize()
         .opacity(leftOnly ? 0 : 1)
-        .id(wingMode)
-        .transition(.opacity.combined(with: .scale(scale: 0.7)))
         .padding(.trailing, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+        .animation(Motion.page, value: metrics.residentRight)
     }
 
     // MARK: - 小部件
@@ -205,18 +182,130 @@ struct CollapsedView: View {
             .animation(.easeInOut(duration: 0.3), value: player.current?.trackKey ?? "")
     }
 
-    // MARK: - 常驻日期（对应岛仔 resident_date.rs）
+    // MARK: - 常驻组件（对应岛仔 bar_layout.rs；宽度见 IslandModel.residentWidth，两边要一致）
 
     private var lunar: LunarInfo? { LunarCache.shared.info(for: clock.now) }
 
-    private var shortDate: String {
-        let c = Calendar.current.dateComponents([.month, .day], from: clock.now)
-        return "\(c.month ?? 0)月\(c.day ?? 0)日"
+    @ViewBuilder
+    private func resident(_ item: ResidentItem) -> some View {
+        residentContent(item)
+            .lineLimit(1)
+            .fixedSize()
+            .contentShape(Rectangle())
+            .onTapGesture { model.tapCollapsed(open: item.page) }
+            .help(item.title)
     }
 
-    private var weekday: String {
-        let names = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"]
-        return names[(Calendar.current.component(.weekday, from: clock.now) - 1) % 7]
+    @ViewBuilder
+    private func residentContent(_ item: ResidentItem) -> some View {
+        switch item {
+        case .date:
+            HStack(spacing: 4) {
+                Text(ResidentFormat.shortDate(clock.now))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.ink.opacity(0.92))
+                Text(ResidentFormat.weekday(clock.now))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Color.ink.opacity(0.6))
+            }
+            .id(DayKey.string(clock.now))
+            .transition(.opacity)
+        case .lunar:
+            lunarLine(size: 11, color: Color.ink.opacity(0.85))
+        case .weather:
+            if let snapshot = weather.snapshot {
+                HStack(spacing: 3) {
+                    Image(systemName: snapshot.kind.symbol)
+                        .symbolRenderingMode(.multicolor)
+                        .font(.system(size: 11))
+                        .frame(width: 16)
+                    Text(WeatherPage.degrees(snapshot.temp))
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(weather.stale ? Color.orange : Color.ink.opacity(0.92))
+                }
+            }
+        case .pet:
+            HStack(spacing: 4) {
+                PetView(pet: model.pet, height: ResidentFormat.petHeight(band: metrics.band))
+                if model.petIsSinging {
+                    EqualizerBars(playing: true, color: equalizerColor)
+                        .frame(width: 16)
+                        .scaleEffect(0.8)
+                }
+            }
+        case .quota:
+            if let pinned = quota.pinnedDisplay {
+                let c = pinned.account.displayTint
+                HStack(spacing: 4) {
+                    Circle().fill(Color(red: c.0, green: c.1, blue: c.2)).frame(width: 6, height: 6)
+                    Text(pinned.account.alias)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.ink.opacity(0.88))
+                        .frame(maxWidth: 64, alignment: .leading)
+                    quotaValue(pinned.snapshot)
+                }
+            }
+        case .bluetooth:
+            HStack(spacing: 7) {
+                ForEach(model.residentBluetoothDevices) { device in
+                    let level = ResidentFormat.level(device) ?? 0
+                    HStack(spacing: 2) {
+                        Image(systemName: device.kind.symbol)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.ink.opacity(0.8))
+                            .frame(width: 15)
+                        Text("\(level)%")
+                            .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(level <= max(model.prefs.bluetoothLowBattery, 10) ? Color.orange : Color.ink.opacity(0.9))
+                    }
+                    .help(device.name)
+                }
+            }
+        case .battery:
+            if let level = battery.level {
+                HStack(spacing: 2) {
+                    BatteryGlyph(level: level, charging: battery.isCharging || battery.isPluggedIn)
+                        .frame(width: 22)
+                    Text("\(level)%")
+                        .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(Color.ink.opacity(0.9))
+                }
+            }
+        case .network:
+            if let sample = performance.latest {
+                VStack(alignment: .leading, spacing: 0) {
+                    rate("arrow.down", .cyan, sample.download)
+                    rate("arrow.up", .purple, sample.upload)
+                }
+                .frame(width: model.residentWidth(.network, band: metrics.band), alignment: .leading)
+            }
+        case .cpu:
+            if let sample = performance.latest {
+                meter("CPU", sample.cpu, width: model.residentWidth(.cpu, band: metrics.band))
+            }
+        case .memory:
+            if let sample = performance.latest {
+                meter("内存", sample.memoryFraction, width: model.residentWidth(.memory, band: metrics.band))
+            }
+        }
+    }
+
+    private func meter(_ label: String, _ fraction: Double, width: CGFloat) -> some View {
+        HStack(spacing: 3) {
+            Text(label)
+                .font(.system(size: 8.5, weight: .bold))
+                .foregroundStyle(Color.ink.opacity(0.5))
+            Text(ResidentFormat.percent(fraction))
+                .font(.system(size: 10.5, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .contentTransition(.numericText())
+                .foregroundStyle(fraction >= 0.9 ? Color.orange : Color.ink.opacity(0.9))
+                .animation(.easeOut(duration: 0.25), value: Int(fraction * 100))
+        }
+        .frame(width: width, alignment: .leading)
     }
 
     private func lunarLine(size: CGFloat, color: Color) -> some View {
@@ -227,7 +316,7 @@ struct CollapsedView: View {
                     .foregroundStyle(color)
                 if let term = lunar.solarTerm {
                     Text(term)
-                        .font(.system(size: max(size - 1.5, 7), weight: .semibold))
+                        .font(.system(size: 9.5, weight: .semibold))
                         .padding(.horizontal, 4)
                         .frame(height: size + 3)
                         .background(Capsule().fill(Color(red: 0.11, green: 0.18, blue: 0.25)))
@@ -238,64 +327,17 @@ struct CollapsedView: View {
         .fixedSize()
     }
 
-    /// 左翼：「仅向左」时把要显示的都放这里；两侧对称时左边放日期。
-    @ViewBuilder
-    private var residentDate: some View {
-        let accessory = model.prefs.collapsedAccessory
-        Group {
-            if leftOnly {
-                switch accessory {
-                case .date:
-                    HStack(spacing: 4) {
-                        Text(shortDate).font(.system(size: 11, weight: .semibold))
-                        Text(weekday).font(.system(size: 10, weight: .medium)).foregroundStyle(.white.opacity(0.6))
-                    }
-                case .lunar:
-                    lunarLine(size: 11, color: .white)
-                default:
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("\(shortDate) \(weekday)").font(.system(size: 9, weight: .semibold))
-                        lunarLine(size: 8, color: Color.white.opacity(0.65))
-                    }
-                }
-            } else if accessory == .lunar {
-                lunarLine(size: 10.5, color: .white)
-            } else {
-                Text(shortDate).font(.system(size: 10.5, weight: .semibold))
-            }
-        }
-        .foregroundStyle(.white.opacity(0.92))
-        .lineLimit(1)
-        .fixedSize()
-        .id(DayKey.string(clock.now))
-        .transition(.opacity)
-        .animation(.easeOut(duration: 0.3), value: DayKey.string(clock.now))
-    }
-
-    /// 两侧对称时的右翼：星期或农历。
-    @ViewBuilder
-    private var residentDateRight: some View {
-        switch model.prefs.collapsedAccessory {
-        case .dateLunar:
-            lunarLine(size: 10, color: Color.white.opacity(0.75))
-        default:
-            Text(weekday)
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(.white.opacity(0.7))
-        }
-    }
-
     private var focusClock: some View {
         Text(focus.clockText)
             .font(.system(size: 10.5, weight: .bold, design: .rounded))
             .monospacedDigit()
             .contentTransition(.numericText(countsDown: true))
-            .foregroundStyle(.white.opacity(0.92))
+            .foregroundStyle(Color.ink.opacity(0.92))
             .animation(.easeOut(duration: 0.25), value: focus.clockText)
     }
 
     private var equalizerColor: Color {
-        model.prefs.albumAmbientGlow ? (player.ambientColor ?? .white) : .white
+        model.prefs.albumAmbientGlow ? (player.ambientColor ?? Color.ink) : Color.ink
     }
 
     private func rate(_ symbol: String, _ color: Color, _ value: Double) -> some View {
@@ -303,24 +345,25 @@ struct CollapsedView: View {
             Image(systemName: symbol)
                 .font(.system(size: 7, weight: .bold))
                 .foregroundStyle(color)
+                .frame(width: 8)
             Text(ByteFormat.compactRate(value))
-                .font(.system(size: leftOnly ? 9 : 10, weight: .semibold, design: .rounded))
+                .font(.system(size: 9, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .contentTransition(.numericText())
-                .foregroundStyle(.white.opacity(0.9))
+                .foregroundStyle(Color.ink.opacity(0.9))
         }
         .lineLimit(1)
         .animation(.easeOut(duration: 0.25), value: value)
     }
 
     private func quotaValue(_ snapshot: QuotaSnapshot) -> some View {
-        let text = snapshot.rings.first?.valueText ?? snapshot.balances.first?.text ?? "—"
+        let text = IslandModel.quotaText(snapshot)
         let low = (snapshot.lowest ?? 100) < 10
         return Text(text)
             .font(.system(size: 10, weight: .bold, design: .rounded))
             .monospacedDigit()
             .contentTransition(.numericText())
-            .foregroundStyle(low ? Color.orange : Color.white.opacity(0.9))
+            .foregroundStyle(low ? Color.orange : Color.ink.opacity(0.9))
             .lineLimit(1)
     }
 
@@ -330,11 +373,13 @@ struct CollapsedView: View {
         if model.geometry.hasNotch {
             Color.clear
         } else {
-            Text(Formatters.time.string(from: clock.now))
+            Text(ClockOptions.current.text(clock.now))
                 .font(.system(size: 12, weight: .semibold))
                 .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .contentTransition(.numericText())
-                .foregroundStyle(.white.opacity(0.9))
+                .foregroundStyle(Color.ink.opacity(0.9))
                 .animation(.easeOut(duration: 0.3), value: clock.now)
         }
     }
@@ -355,8 +400,8 @@ struct PeekRow: View {
                 // 音量这类提示：一条会随数值平滑伸缩的进度条。
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.16))
-                        Capsule().fill(Color.white)
+                        Capsule().fill(Color.ink.opacity(0.16))
+                        Capsule().fill(Color.ink)
                             .frame(width: max(4, proxy.size.width * CGFloat(min(max(progress, 0), 1))))
                     }
                 }
@@ -367,7 +412,7 @@ struct PeekRow: View {
             if let subtitle = peek.subtitle {
                 Text(subtitle)
                     .font(.system(size: 12))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(Color.ink.opacity(0.6))
                     .monospacedDigit()
                     .contentTransition(.numericText())
                     .lineLimit(1)
@@ -375,7 +420,7 @@ struct PeekRow: View {
             }
             Spacer(minLength: 0)
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.ink)
         .padding(.horizontal, 18)
         .padding(.bottom, 4)
     }
@@ -388,7 +433,7 @@ struct PeekRow: View {
         case .symbol(let name, let color):
             Image(systemName: name)
                 .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(color)
+                .foregroundStyle(color == Color.white ? Color.ink : color)
                 .contentTransition(.symbolEffect(.replace))
                 .symbolEffect(.bounce, value: peek.id)
         case .app(let path):
@@ -407,7 +452,7 @@ struct CollapsedLyricRow: View {
         ZStack(alignment: alignment) {
             Text(text)
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.92))
+                .foregroundStyle(Color.ink.opacity(0.92))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .id(text)
@@ -444,7 +489,7 @@ struct UnreadAppIcon: View {
                 Circle()
                     .fill(Color.red)
                     .frame(width: 7, height: 7)
-                    .overlay(Circle().stroke(Color.black, lineWidth: 1.5))
+                    .overlay(Circle().stroke(Color.paper, lineWidth: 1.5))
                     .offset(x: 2, y: -2)
             }
         }
@@ -459,7 +504,7 @@ struct UnreadCountPill: View {
         Text(text)
             .font(.system(size: 11, weight: .bold))
             .monospacedDigit()
-            .foregroundStyle(.white)
+            .foregroundStyle(Color.white)
             .padding(.horizontal, 6)
             .frame(minWidth: 18, minHeight: 18)
             .background(Capsule().fill(Color.red))

@@ -518,15 +518,41 @@ struct AppearanceSettings: View {
     var body: some View {
         SettingsStack {
             SettingsSection("小岛皮肤") {
-                HStack(spacing: 12) {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)],
+                          alignment: .leading, spacing: 12) {
                     ForEach(IslandSkin.allCases) { skin in
                         SkinPreview(skin: skin, selected: prefs.skin == skin) {
                             withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { prefs.skin = skin }
                         }
                     }
                 }
+                if prefs.skin.isLight {
+                    SettingsHint("有刘海的屏幕上，刘海本身是黑色的，浅色皮肤会在岛中间留出一块黑。", color: SettingsPalette.hint)
+                }
                 SettingsDivider()
-                SettingToggle("放歌时透出封面主色", detail: "岛体左上角透出一点专辑封面的颜色，律动条也跟着变色，切歌时缓慢过渡。", isOn: $prefs.albumAmbientGlow)
+                SettingToggle("放歌时透出封面主色", detail: prefs.skin == .fluid ? "悬浮云本身就随封面换色，不受这个开关影响。" : "岛体左上角透出一点专辑封面的颜色，律动条也跟着变色，切歌时缓慢过渡。",
+                              isOn: $prefs.albumAmbientGlow, enabled: prefs.skin != .fluid)
+            }
+
+            SettingsSection("形状") {
+                SettingsRow("岛体形状") {
+                    SettingsSegmented(selection: $prefs.islandOutline, options: [(.notch, "刘海（顶部外翻）"), (.pill, "胶囊（四角圆润）")])
+                }
+                SettingsHint("「刘海」顶部两侧向外柔和过渡，像屏幕刘海融进顶边，这是画出来的样式，可以换掉。换成「胶囊」后四角都是圆的。刘海本身是黑色的硬件：在刘海屏上，挨着刘海、没有伸出翅膀的那一角会保持直角，不然刘海旁边会露出一小条菜单栏；外接屏上是完整的胶囊。")
+            }
+
+            SettingsSection("显示") {
+                SettingToggle("极简模式", detail: "收起时紧贴刘海，不显示常驻组件、封面和单行歌词；有未读、专注、健康提醒时照常伸出，提示照常弹出。",
+                              isOn: $prefs.minimalIsland)
+                SettingsDivider()
+                SettingsRow("时间") {
+                    SettingsSegmented(selection: $prefs.clock12h, options: [(false, "24 小时制"), (true, "12 小时制")])
+                }
+                SettingsRow("时段") {
+                    SettingsSegmented(selection: $prefs.clockPeriod, options: [(0, "不显示"), (1, "上午 / 下午"), (2, "凌晨 · 中午 · 傍晚…")])
+                }
+                SettingToggle("显示秒", isOn: $prefs.clockSeconds)
+                ClockPreview(prefs: prefs)
             }
 
             SettingsSection("大小") {
@@ -540,7 +566,7 @@ struct AppearanceSettings: View {
                 SettingsRow("外观") {
                     SettingsSegmented(selection: $prefs.settingsAppearance, options: SettingsAppearance.allCases.map { ($0, $0.title) })
                 }
-                SettingsHint("只影响这个设置窗口，小岛永远是深色。")
+                SettingsHint("只影响这个设置窗口；小岛的颜色由上面的皮肤决定。")
             }
 
             SettingsSection("动效") {
@@ -610,17 +636,51 @@ struct SkinPreview: View {
     @ViewBuilder
     private var island: some View {
         let shape = IslandShape(flare: 5, flareHeight: 5, radius: 11)
-        switch skin {
-        case .classicBlack:
-            shape.fill(Color.black)
-        case .darkGlass:
-            ZStack {
-                Rectangle().fill(.ultraThinMaterial)
-                LinearGradient(colors: [Color.black, Color.black.opacity(0.7), Color.black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
+        let palette = IslandPalette.for(skin)
+        ZStack {
+            switch skin {
+            case .classicBlack:
+                shape.fill(Color.black)
+            case .cream:
+                shape.fill(IslandSurface.cream)
+                    .overlay(shape.stroke(Color(red: 0.55, green: 0.38, blue: 0.22).opacity(0.25), lineWidth: 0.8).clipShape(shape))
+            case .glassLight:
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    Color.white.opacity(0.55)
+                }
+                .environment(\.colorScheme, .light)
+                .clipShape(shape)
+                .overlay(shape.stroke(Color.white.opacity(0.8), lineWidth: 0.8).clipShape(shape))
+            case .darkGlass:
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    LinearGradient(colors: [Color.black, Color.black.opacity(0.7), Color.black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
+                }
+                .environment(\.colorScheme, .dark)
+                .clipShape(shape)
+                .overlay(shape.stroke(Color.white.opacity(0.12), lineWidth: 0.8).clipShape(shape))
+            case .fluid:
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    LinearGradient(colors: [Color(white: 0.2).opacity(0.75), Color(white: 0.12).opacity(0.45)], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(colors: [Color(hex: 0xC85C8E).opacity(0.35), Color.clear], startPoint: .leading, endPoint: .trailing)
+                    RadialGradient(colors: [Color.white.opacity(0.22), Color.clear], center: UnitPoint(x: 0.7, y: 0.6), startRadius: 0, endRadius: 40)
+                }
+                .environment(\.colorScheme, .dark)
+                .clipShape(shape)
+                .overlay(shape.stroke(Color.white.opacity(0.14), lineWidth: 0.8).clipShape(shape))
             }
-            .environment(\.colorScheme, .dark)
-            .clipShape(shape)
-            .overlay(shape.stroke(Color.white.opacity(0.12), lineWidth: 0.8).clipShape(shape))
+            // 一行示意文字，看看这个皮肤上的字是什么颜色。
+            HStack(spacing: 5) {
+                Image(systemName: "music.note")
+                    .font(.system(size: 8, weight: .bold))
+                Text("12:30")
+                    .font(.system(size: 9, weight: .semibold, design: .rounded))
+                Capsule().fill(palette.ink.opacity(0.25)).frame(width: 26, height: 3)
+            }
+            .foregroundStyle(palette.ink.opacity(0.9))
+            .offset(y: 6)
         }
     }
 }
@@ -692,29 +752,6 @@ struct PositionSettings: View {
                     SettingsRow("翅膀方向") {
                         SettingsSegmented(selection: $prefs.wingDirection, options: [(.leftOnly, "仅向左"), (.symmetric, "两侧对称")])
                     }
-                    SettingsRow("空闲时常驻") {
-                        Picker("", selection: $prefs.collapsedAccessory) {
-                            ForEach(CollapsedAccessory.allCases) { item in
-                                Text(item.title).tag(item)
-                            }
-                        }
-                        .labelsHidden()
-                        .fixedSize()
-                    }
-                    if prefs.collapsedAccessory == .pet {
-                        SettingsDivider()
-                        HStack(spacing: 14) {
-                            PetView(pet: model.pet, height: 30)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.black))
-                            VStack(alignment: .leading, spacing: 3) {
-                                PetStateLabel(pet: model.pet)
-                                SettingsHint("听歌时跟着唱，专注时眯眼，电量低或该喝水时担心，3 分钟不操作犯困、10 分钟睡着；喝水、完成番茄会开心一下。")
-                            }
-                        }
-                        SettingToggle("听歌时由岛仔来唱", detail: "关闭后听歌时照常显示封面和律动条", isOn: $prefs.petSingsAlong)
-                    }
                 }
                 SettingsDivider()
                 SettingsRow("单行歌词") {
@@ -724,7 +761,124 @@ struct PositionSettings: View {
                              lyricBelow: prefs.collapsedLyricsPlacement == .belowNotch)
                 SettingsHint("刘海右边是系统状态栏图标，左边是应用菜单。「仅向左」和「菜单栏左侧」只占刘海左边一小段：不挡状态栏图标，也不会垂到下面挡住应用窗口。")
             }
+
+            SettingsSection("常驻组件") {
+                ResidentItemsEditor(prefs: prefs, model: model)
+                SettingsHint(prefs.showCollapsedWings
+                             ? "可以同时开好几样，按这里的顺序从刘海外侧往里排；放歌、未读、专注这些临时内容出现时排在最前面。放不下的从后往前省掉。点岛上的组件会打开对应的页。"
+                             : "需要先在上面打开「允许伸出翅膀」。",
+                             color: prefs.showCollapsedWings ? SettingsPalette.hint : SettingsPalette.warning)
+            }
+
+            if prefs.residentItems.contains(.pet) {
+                SettingsSection("岛仔表情") {
+                    HStack(spacing: 14) {
+                        PetView(pet: model.pet, height: 30)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.paper))
+                        VStack(alignment: .leading, spacing: 3) {
+                            PetStateLabel(pet: model.pet)
+                            SettingsHint("听歌时跟着唱，专注时眯眼，电量低或该喝水时担心，3 分钟不操作犯困、10 分钟睡着；喝水、完成番茄会开心一下。")
+                        }
+                    }
+                    SettingsDivider()
+                    SettingToggle("听歌时由岛仔来唱", detail: "关闭后听歌时照常显示封面和律动条", isOn: $prefs.petSingsAlong)
+                }
+            }
         }
+    }
+}
+
+/// 时间显示效果预览（每秒刷新）。
+struct ClockPreview: View {
+    @ObservedObject var prefs: Preferences
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let options = ClockOptions(twelveHour: prefs.clock12h, period: prefs.clockPeriod, seconds: prefs.clockSeconds)
+            SettingsHint("岛上显示：" + options.text(context.date) + "（展开后的顶栏、外接屏的胶囊和「今日」页）")
+        }
+    }
+}
+
+/// 常驻组件列表：开关、上下移动。
+struct ResidentItemsEditor: View {
+    @ObservedObject var prefs: Preferences
+    @ObservedObject var model: IslandModel
+
+    /// 开着的按设置顺序在前，没开的按默认顺序在后。
+    private var rows: [ResidentItem] {
+        prefs.residentItems + ResidentItem.allCases.filter { !prefs.residentItems.contains($0) }
+    }
+
+    var body: some View {
+        let list = rows
+        ForEach(list.indices, id: \.self) { index in
+            let item = list[index]
+            if index > 0 { SettingsDivider() }
+            row(item)
+        }
+    }
+
+    private func row(_ item: ResidentItem) -> some View {
+        let enabled = prefs.residentItems.contains(item)
+        let position = prefs.residentItems.firstIndex(of: item)
+        return HStack(spacing: 10) {
+            SettingsIconTile(symbol: item.symbol, color: enabled ? Color(hex: 0x5B6EE1) : Color(hex: 0x9A9CA3), size: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.title)
+                    .font(.system(size: 13))
+                    .foregroundStyle(SettingsPalette.primary)
+                Text(note(item, enabled: enabled))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(SettingsPalette.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if let position {
+                Button { move(item, by: -1) } label: { Image(systemName: "chevron.up") }
+                    .buttonStyle(.borderless)
+                    .disabled(position == 0)
+                    .help("往外移（离刘海更远）")
+                Button { move(item, by: 1) } label: { Image(systemName: "chevron.down") }
+                    .buttonStyle(.borderless)
+                    .disabled(position == prefs.residentItems.count - 1)
+                    .help("往里移（离刘海更近）")
+            }
+            SettingsSwitch(isOn: Binding(
+                get: { enabled },
+                set: { on in
+                    if on {
+                        if !prefs.residentItems.contains(item) { prefs.residentItems.append(item) }
+                    } else {
+                        prefs.residentItems.removeAll { $0 == item }
+                    }
+                }
+            ))
+        }
+    }
+
+    private func note(_ item: ResidentItem, enabled: Bool) -> String {
+        guard enabled else { return item.detail }
+        let shown = model.metrics.residentLeft.contains(item) || model.metrics.residentRight.contains(item) || model.isOpen
+        switch item {
+        case .weather where model.weather.snapshot == nil: return "还没有天气数据"
+        case .bluetooth where model.residentBluetoothDevices.isEmpty: return "没有报告电量的已连接设备"
+        case .quota where model.quota.pinnedDisplay == nil: return "还没有 AI 额度账号"
+        case .battery where !model.battery.hasBattery: return "这台电脑没有电池"
+        default: break
+        }
+        return shown ? item.detail : item.detail + "（现在放不下）"
+    }
+
+    private func move(_ item: ResidentItem, by offset: Int) {
+        var items = prefs.residentItems
+        guard let from = items.firstIndex(of: item) else { return }
+        let to = from + offset
+        guard items.indices.contains(to) else { return }
+        items.swapAt(from, to)
+        prefs.residentItems = items
     }
 }
 
@@ -1132,7 +1286,19 @@ struct MailSettings: View {
                 SettingToggle("新邮件在刘海处提示", detail: "显示发件人和主题，点一下打开「邮件」页", isOn: $prefs.peekOnNewMail)
                 SettingsDivider()
                 SettingToggle("只提示带验证码的邮件", detail: "普通邮件照常收取，可以在「邮件」页查看", isOn: $prefs.mailCodeOnly, enabled: prefs.peekOnNewMail)
-                SettingsHint("岛仔只读打开收件箱，不会把邮件标为已读、也不会移动或删除邮件。在岛仔里看过的邮件只在本机标为已读。正文只在内存里，不写入磁盘。")
+            }
+
+            SettingsSection("整理") {
+                SettingToggle("同步邮件操作到邮箱", detail: "打开后，标为已读 / 未读、移到回收站、从回收站恢复会同步到邮箱服务器，其他设备上也能看到。需要邮箱支持 MOVE（QQ、163、Gmail、iCloud 等都支持）。",
+                              isOn: $prefs.mailSyncOperations)
+                SettingsHint(prefs.mailSyncOperations
+                             ? "每次整理单独连一次邮箱，确认邮件还在、列表没变才动手；回收站只用邮箱自己的回收站文件夹，不会新建文件夹，也不会彻底删除邮件。收信仍然是只读的。"
+                             : "现在只在岛仔里整理：已读、未读和回收站都记在这台 Mac 上，不改动邮箱服务器上的邮件。正文只在内存里，不写入磁盘。")
+                SettingsDivider()
+                SettingsRow("验证码自动遮住") {
+                    SettingsSegmented(selection: $prefs.mailCodeHide, options: [(0, "不遮"), (30, "30 秒"), (60, "60 秒"), (300, "5 分钟")], minItemWidth: 52)
+                }
+                SettingsHint("收到后过多久，邮件列表、标题和正文里的验证码换成「••••••」。邮件里写明了更短的有效期时按邮件的；打开岛仔之前就收到的，一开始就遮住。点一下复制或「显示」会露出 15 秒。只是不显示，不代表验证码已经失效。")
             }
         }
     }
@@ -1518,15 +1684,37 @@ struct PerformanceSettings: View {
             SettingsFeatureHeader(tab: .performance, prefs: prefs, model: model)
 
             SettingsSection("岛上常驻") {
-                SettingToggle("收起时显示实时网速", detail: prefs.showCollapsedWings ? "放歌或有未读时优先显示它们；只往左长，不挡右边的状态栏图标" : "需要先在「位置 → 收起时」允许伸出翅膀",
+                SettingToggle("收起时显示实时网速", detail: prefs.showCollapsedWings ? nil : "需要先在「位置 → 收起时」允许伸出翅膀",
                               isOn: Binding(
-                                get: { prefs.collapsedAccessory == .network },
-                                set: { prefs.collapsedAccessory = $0 ? .network : .none }
+                                get: { prefs.residentItems.contains(.network) },
+                                set: { on in
+                                    prefs.residentItems.removeAll { $0 == .network }
+                                    if on { prefs.residentItems.append(.network) }
+                                }
                               ))
+                SettingsDivider()
+                SettingToggle("收起时显示 CPU 占用", detail: prefs.showCollapsedWings ? nil : "需要先在「位置 → 收起时」允许伸出翅膀",
+                              isOn: Binding(
+                                get: { prefs.residentItems.contains(.cpu) },
+                                set: { on in
+                                    prefs.residentItems.removeAll { $0 == .cpu }
+                                    if on { prefs.residentItems.append(.cpu) }
+                                }
+                              ))
+                SettingsDivider()
+                SettingToggle("收起时显示内存占用", detail: prefs.showCollapsedWings ? nil : "需要先在「位置 → 收起时」允许伸出翅膀",
+                              isOn: Binding(
+                                get: { prefs.residentItems.contains(.memory) },
+                                set: { on in
+                                    prefs.residentItems.removeAll { $0 == .memory }
+                                    if on { prefs.residentItems.append(.memory) }
+                                }
+                              ))
+                SettingsHint("顺序和其他常驻组件一起在「位置 → 常驻组件」里调整。")
             }
 
             SettingsSection("说明") {
-                SettingsHint("CPU（含每个核心）、内存（和「活动监视器」同一口径，附内存压力）、网络、磁盘，每项带最近一分钟的折线，并列出最占 CPU 的应用。只在「性能」页打开、或打开了常驻网速时每秒采样，平时不占资源，也不需要任何权限。")
+                SettingsHint("CPU（含每个核心）、内存（和「活动监视器」同一口径，附内存压力）、网络、磁盘，每项带最近一分钟的折线，并列出最占 CPU 的应用。只在「性能」页打开、或在岛上常驻了网速 / CPU / 内存时每秒采样，平时不占资源，也不需要任何权限。")
                 SettingsHint("暂不显示 GPU 占用和温度：Apple 芯片上这两项只能通过需要管理员权限的 powermetrics 读取。")
             }
         }
@@ -1571,8 +1759,27 @@ struct DeviceSettings: View {
                             .font(.system(size: 12))
                             .monospacedDigit()
                             .foregroundStyle(SettingsPalette.secondary)
+                        if ResidentFormat.level(device) != nil {
+                            let pinned = prefs.residentBluetooth.contains(device.id)
+                            Button {
+                                var next = prefs.residentBluetooth.filter { $0 != device.id }
+                                if !pinned {
+                                    next.append(device.id)
+                                    if next.count > 2 { next.removeFirst(next.count - 2) }
+                                }
+                                prefs.residentBluetooth = next
+                            } label: {
+                                Image(systemName: pinned ? "pin.fill" : "pin")
+                                    .foregroundStyle(pinned ? Color.orange : SettingsPalette.secondary)
+                            }
+                            .buttonStyle(.borderless)
+                            .help(pinned ? "不再常驻在岛上" : "常驻在岛上（最多两台）")
+                        }
                     }
                 }
+                SettingsHint(prefs.residentItems.contains(.bluetooth)
+                             ? "点图钉选择常驻在岛上的设备（最多两台）；都没选时自动显示已连接、有电量的前两台。"
+                             : "在「位置 → 常驻组件」里打开「蓝牙电量」后，可以把设备电量常驻在刘海旁边。")
             }
         }
     }

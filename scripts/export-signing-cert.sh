@@ -8,7 +8,7 @@ set -euo pipefail
 NAME="Daozai Local Signing"
 OUT="$HOME/Desktop/daozai-signing.p12"
 
-if ! security find-identity -v -p codesigning 2>/dev/null | grep -q "\"$NAME\""; then
+if ! security find-identity -v -p codesigning 2>/dev/null | grep "\"$NAME\"" >/dev/null; then
   echo "✗ 没有找到证书「${NAME}」，先运行 make signing-cert"
   exit 1
 fi

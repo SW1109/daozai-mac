@@ -18,12 +18,12 @@ struct FocusPage: View {
                 Text(focus.clockText)
                     .font(.system(size: 38, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(resting ? Self.rest : Color.white)
+                    .foregroundStyle(resting ? Self.rest : Color.ink)
                     .contentTransition(.numericText(countsDown: true))
                     .animation(.easeOut(duration: 0.25), value: focus.clockText)
                 Text(status)
                     .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(Color.ink.opacity(0.55))
                     .lineLimit(1)
                     .contentTransition(.opacity)
                 HStack(spacing: 8) {
@@ -36,6 +36,7 @@ struct FocusPage: View {
                             .font(.system(size: 13, weight: .bold))
                             .contentTransition(.symbolEffect(.replace))
                             .frame(width: 34, height: 26)
+                            .foregroundStyle(Color.white)
                             .background(Capsule().fill(Self.focusBottom))
                     }
                     .buttonStyle(PressScaleStyle())
@@ -47,14 +48,14 @@ struct FocusPage: View {
                             .font(.system(size: 11, weight: .bold))
                             .rotationEffect(.degrees(Double(focus.resetSpins) * -360))
                             .frame(width: 26, height: 26)
-                            .background(Circle().fill(Color.white.opacity(0.1)))
+                            .background(Circle().fill(Color.ink.opacity(0.1)))
                     }
                     .buttonStyle(PressScaleStyle())
                     .help("重置")
                 }
                 Text(focus.completedToday > 0 ? "今天已专注 \(focus.completedToday) 次" : "每次专注 \(focus.focusMinutes) 分钟，休息 \(focus.restMinutes) 分钟")
                     .font(.system(size: 10))
-                    .foregroundStyle(.white.opacity(0.4))
+                    .foregroundStyle(Color.ink.opacity(0.4))
             }
             Spacer(minLength: 0)
         }
@@ -89,7 +90,7 @@ struct FocusPage: View {
                     .animation(.linear(duration: 0.5), value: focus.progress)
                 Image(systemName: resting ? "cup.and.saucer.fill" : "timer")
                     .font(.system(size: 24, weight: .semibold))
-                    .foregroundStyle(resting ? Self.rest : Color.white)
+                    .foregroundStyle(resting ? Self.rest : Color.ink)
                     .contentTransition(.symbolEffect(.replace))
                     .symbolEffect(.pulse, isActive: focus.running && !Motion.reduced)
             }
@@ -106,10 +107,10 @@ struct FocusPage: View {
         } label: {
             Text(phase.label)
                 .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(selected ? accent : Color.white.opacity(0.75))
+                .foregroundStyle(selected ? accent : Color.ink.opacity(0.75))
                 .padding(.horizontal, 12)
                 .frame(height: 26)
-                .background(Capsule().fill(selected ? accent.opacity(0.22) : Color.white.opacity(0.08)))
+                .background(Capsule().fill(selected ? accent.opacity(0.22) : Color.ink.opacity(0.08)))
         }
         .buttonStyle(PressScaleStyle())
     }

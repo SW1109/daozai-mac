@@ -22,11 +22,11 @@ struct MusicPage: View {
                                 .lineLimit(1)
                             Text([track.artist, track.album].filter { !$0.isEmpty }.joined(separator: " · "))
                                 .font(.system(size: 11))
-                                .foregroundStyle(.white.opacity(0.6))
+                                .foregroundStyle(Color.ink.opacity(0.6))
                                 .lineLimit(1)
                             Text(track.player.name)
                                 .font(.system(size: 9.5, weight: .medium))
-                                .foregroundStyle(.white.opacity(0.38))
+                                .foregroundStyle(Color.ink.opacity(0.38))
                                 .lineLimit(1)
                         }
                         .id(track.trackKey)
@@ -34,7 +34,9 @@ struct MusicPage: View {
                     }
                     .animation(.spring(response: 0.4, dampingFraction: 0.82), value: track.trackKey)
 
-                    ProgressRow(track: track) { seconds in player.seek(to: seconds) }
+                    ProgressRow(track: track, glow: prefs.skin == .fluid ? (player.ambientColor ?? IslandSurface.neutral) : nil) { seconds in
+                        player.seek(to: seconds)
+                    }
 
                     if prefs.musicVolumeControl {
                         HStack(spacing: 8) {
@@ -64,7 +66,7 @@ struct MusicPage: View {
 
                 LyricsPage(lyrics: lyrics, player: player, compact: true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.05)))
+                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.ink.opacity(0.05)))
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
             .padding(.vertical, 4)
@@ -90,7 +92,7 @@ struct VolumeSlider: View {
             Button { volume.toggleMute() } label: {
                 Image(systemName: symbol)
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.7))
+                    .foregroundStyle(Color.ink.opacity(0.7))
                     .frame(width: 16, height: 18)
                     .contentShape(Rectangle())
             }
@@ -100,8 +102,8 @@ struct VolumeSlider: View {
             GeometryReader { proxy in
                 let shown = volume.muted ? 0 : volume.level
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.18)).frame(height: 4)
-                    Capsule().fill(Color.white.opacity(0.85))
+                    Capsule().fill(Color.ink.opacity(0.18)).frame(height: 4)
+                    Capsule().fill(Color.ink.opacity(0.85))
                         .frame(width: max(proxy.size.width * CGFloat(shown), 0), height: 4)
                 }
                 .frame(maxHeight: .infinity)
@@ -132,7 +134,7 @@ struct EmptyMusicView: View {
         VStack(spacing: 6) {
             Image(systemName: "music.note.list")
                 .font(.system(size: 22, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(Color.ink.opacity(0.5))
             Text("没有正在播放的音乐")
                 .font(.system(size: 13, weight: .semibold))
             if let error = player.lastError {
@@ -144,20 +146,22 @@ struct EmptyMusicView: View {
             } else {
                 Text(player.adapterUsable ? "支持网易云、QQ 音乐、Spotify、「音乐」和浏览器等" : "当前只支持「音乐」与 Spotify")
                     .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(Color.ink.opacity(0.5))
             }
             Button("打开「音乐」") { player.openDefaultPlayer() }
                 .buttonStyle(.plain)
                 .font(.system(size: 11, weight: .semibold))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(Capsule().fill(Color.white.opacity(0.14)))
+                .background(Capsule().fill(Color.ink.opacity(0.14)))
         }
     }
 }
 
 struct ProgressRow: View {
     let track: NowPlaying
+    /// 悬浮云皮肤的追光颜色（封面主色）：已播放的部分带一道渐隐的光尾，头部有一团柔光。
+    var glow: Color? = nil
     /// 点击或拖动进度条后跳到的位置（秒）。为 nil 时进度条只显示不可操作。
     var onSeek: ((Double) -> Void)?
 
@@ -170,10 +174,24 @@ struct ProgressRow: View {
                     .frame(width: 34, alignment: .leading)
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.18))
+                        Capsule().fill(Color.ink.opacity(0.18))
                             .frame(height: 4)
-                        Capsule().fill(Color.white.opacity(0.85))
-                            .frame(width: proxy.size.width * Self.fraction(position, duration), height: 4)
+                        let filled = proxy.size.width * Self.fraction(position, duration)
+                        if let glow {
+                            Capsule()
+                                .fill(LinearGradient(colors: [glow.opacity(0.12), glow.opacity(0.55), Color.white.opacity(0.95)],
+                                                     startPoint: .leading, endPoint: .trailing))
+                                .frame(width: filled, height: 4)
+                            Circle()
+                                .fill(glow.opacity(0.9))
+                                .frame(width: 12, height: 12)
+                                .blur(radius: 5)
+                                .offset(x: max(filled - 6, 0))
+                                .allowsHitTesting(false)
+                        } else {
+                            Capsule().fill(Color.ink.opacity(0.85))
+                                .frame(width: filled, height: 4)
+                        }
                     }
                     .frame(maxHeight: .infinity)
                     // 进度条只有 4pt 高，点击区域放大到整行。
@@ -193,7 +211,7 @@ struct ProgressRow: View {
             }
             .font(.system(size: 10, weight: .medium))
             .monospacedDigit()
-            .foregroundStyle(.white.opacity(0.55))
+            .foregroundStyle(Color.ink.opacity(0.55))
         }
     }
 

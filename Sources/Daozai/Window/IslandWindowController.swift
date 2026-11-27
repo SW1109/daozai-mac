@@ -276,7 +276,16 @@ final class IslandWindowController {
             model.prefs.$showCollapsedWings.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.prefs.$showMusicWings.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.prefs.$showUnreadWings.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
-            model.prefs.$collapsedAccessory.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$residentItems.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$minimalIsland.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$islandOutline.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$clockSeconds.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$clockPeriod.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$clock12h.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$skin.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$residentBluetooth.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.weather.$snapshot.map { $0 == nil }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.bluetooth.$connected.map { $0.count }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.prefs.$wingDirection.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.prefs.$collapsedLyricsPlacement.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.prefs.$islandScale.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
@@ -310,6 +319,18 @@ final class IslandWindowController {
             panel.ignoresMouseEvents = !inside
         }
         model.pointer(inside: inside, overNotch: inside && model.hoverOpenRect(canvas: frame).contains(mouse), moved: moved)
+        updateFluidGlow(mouse: mouse, frame: frame, inside: inside)
+    }
+
+    /// 悬浮云皮肤：把鼠标位置换算成岛体局部坐标（左上角为原点），交给光晕层。其他皮肤不更新，免得白白重画。
+    private func updateFluidGlow(mouse: CGPoint, frame: CGRect, inside: Bool) {
+        guard model.prefs.skin == .fluid, inside else {
+            model.fluidPointer.update(nil)
+            return
+        }
+        let m = model.metrics
+        let left = frame.midX + m.centerOffsetX - m.shapeWidth / 2
+        model.fluidPointer.update(CGPoint(x: mouse.x - left, y: frame.maxY - mouse.y))
     }
 
     private func clickedElsewhere() {

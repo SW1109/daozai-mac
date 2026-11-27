@@ -47,12 +47,12 @@ struct MessagesPage: View {
         VStack(spacing: 6) {
             Image(systemName: symbol)
                 .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(Color.ink.opacity(0.5))
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
             Text(detail)
                 .font(.system(size: 11))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(Color.ink.opacity(0.5))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
             if let button {
@@ -61,7 +61,7 @@ struct MessagesPage: View {
                     .font(.system(size: 11, weight: .semibold))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Capsule().fill(Color.white.opacity(0.14)))
+                    .background(Capsule().fill(Color.ink.opacity(0.14)))
             }
         }
     }
@@ -80,17 +80,17 @@ struct MessageRow: View {
                         .font(.system(size: 12, weight: .semibold))
                     Text(item.count.value == nil ? "有新消息" : "\(item.count.text) 条未读")
                         .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(Color.ink.opacity(0.5))
                 }
                 Spacer(minLength: 0)
                 UnreadCountPill(text: item.count.text)
                 Image(systemName: "arrow.up.forward.app")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(Color.ink.opacity(0.6))
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.07)))
+            .background(RoundedRectangle(cornerRadius: 9).fill(Color.ink.opacity(0.07)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

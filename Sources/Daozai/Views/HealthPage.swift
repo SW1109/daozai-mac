@@ -32,7 +32,7 @@ struct HealthPage: View {
     private var header: some View {
         HStack(spacing: 6) {
             HStack(spacing: 1) {
-                Text("健康").foregroundStyle(.white)
+                Text("健康").foregroundStyle(Color.ink)
                 Text("提醒").foregroundStyle(accent)
             }
             .font(.system(size: 13, weight: .bold))
@@ -42,11 +42,11 @@ struct HealthPage: View {
                 tab(true, "chair.fill")
             }
             .padding(2)
-            .background(Capsule().fill(Color.white.opacity(0.08)))
+            .background(Capsule().fill(Color.ink.opacity(0.08)))
             Spacer()
             Text(health.showSit ? (health.sitRemind ? "久坐提醒" : "久坐提醒已关") : (health.waterRemind ? "喝水提醒" : "喝水提醒已关"))
                 .font(.system(size: 10))
-                .foregroundStyle(.white.opacity(0.45))
+                .foregroundStyle(Color.ink.opacity(0.45))
             SettingsSwitch(isOn: health.showSit ? $health.sitRemind : $health.waterRemind)
                 .scaleEffect(0.85)
             Button {
@@ -54,7 +54,7 @@ struct HealthPage: View {
             } label: {
                 Image(systemName: "slider.horizontal.3")
                     .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(Color.ink.opacity(0.5))
                     .frame(width: 22, height: 20)
                     .contentShape(Rectangle())
             }
@@ -71,7 +71,7 @@ struct HealthPage: View {
         } label: {
             Image(systemName: symbol)
                 .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(selected ? color : Color.white.opacity(0.45))
+                .foregroundStyle(selected ? color : Color.ink.opacity(0.45))
                 .frame(width: 24, height: 16)
                 .background(Capsule().fill(selected ? color.opacity(0.25) : Color.clear))
         }
@@ -97,13 +97,13 @@ struct HealthPage: View {
                             .animation(.spring(response: 0.4, dampingFraction: 0.7), value: health.drunk)
                         Text(String(format: "/ %.1f L", Double(health.waterGoal) / 1000))
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.5))
+                            .foregroundStyle(Color.ink.opacity(0.5))
                     }
                 }
                 HStack(spacing: 0) {
-                    Text("今天 · ").foregroundStyle(.white.opacity(0.5))
+                    Text("今天 · ").foregroundStyle(Color.ink.opacity(0.5))
                     Text("\(Int(health.percent.rounded()))%").foregroundStyle(Self.blue).fontWeight(.bold)
-                    Text(waterTail).foregroundStyle(.white.opacity(0.5))
+                    Text(waterTail).foregroundStyle(Color.ink.opacity(0.5))
                 }
                 .font(.system(size: 10.5))
                 .lineLimit(1)
@@ -127,7 +127,7 @@ struct HealthPage: View {
                         }
                         .buttonStyle(.plain)
                         .font(.system(size: 10.5))
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(Color.ink.opacity(0.5))
                         .transition(.opacity)
                     }
                 }
@@ -150,7 +150,7 @@ struct HealthPage: View {
                                     .contentTransition(.numericText())
                                 HStack(spacing: 1) {
                                     Image(systemName: "drop.fill").font(.system(size: 7)).foregroundStyle(.cyan)
-                                    Text("%").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
+                                    Text("%").font(.system(size: 9.5, weight: .semibold)).foregroundStyle(Color.ink.opacity(0.8))
                                 }
                             }
                         }
@@ -193,20 +193,20 @@ struct HealthPage: View {
                             .animation(.easeOut(duration: 0.3), value: left)
                         Text("分钟后提醒")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.5))
+                            .foregroundStyle(Color.ink.opacity(0.5))
                     }
                 } else {
                     Text(health.sitRemind ? "等待提醒" : "已关闭")
                         .font(.system(size: 24, weight: .bold))
-                        .foregroundStyle(.white.opacity(0.5))
+                        .foregroundStyle(Color.ink.opacity(0.5))
                 }
                 HStack(spacing: 0) {
                     if counting {
-                        Text("已坐 ").foregroundStyle(.white.opacity(0.5))
+                        Text("已坐 ").foregroundStyle(Color.ink.opacity(0.5))
                         Text("\(health.satMinutes) 分钟").foregroundStyle(Self.green).fontWeight(.bold)
-                        Text(" · ").foregroundStyle(.white.opacity(0.5))
+                        Text(" · ").foregroundStyle(Color.ink.opacity(0.5))
                     }
-                    Text(sitTail(counting: counting)).foregroundStyle(.white.opacity(0.5))
+                    Text(sitTail(counting: counting)).foregroundStyle(Color.ink.opacity(0.5))
                 }
                 .font(.system(size: 10.5))
                 .lineLimit(1)
@@ -231,12 +231,12 @@ struct HealthPage: View {
                 VStack(spacing: 2) {
                     Image(systemName: health.sitPending ? "figure.walk" : "chair.fill")
                         .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(!health.sitRemind ? Color.gray : (health.sitPending ? Self.green : Color.white))
+                        .foregroundStyle(!health.sitRemind ? Color.gray : (health.sitPending ? Self.green : Color.ink))
                         .contentTransition(.symbolEffect(.replace))
                         .symbolEffect(.bounce, value: health.sitPending)
                     Text(!health.sitRemind ? "已关" : (health.sitPending ? "动一动" : "坐着"))
                         .font(.system(size: 9.5, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.75))
+                        .foregroundStyle(Color.ink.opacity(0.75))
                 }
             }
             .frame(width: 128, height: 80)
@@ -255,7 +255,7 @@ struct HealthPage: View {
     private func bar(_ value: Double, color: Color) -> some View {
         GeometryReader { proxy in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.1))
+                Capsule().fill(Color.ink.opacity(0.1))
                 Capsule().fill(color)
                     .frame(width: value > 0 ? max(4, proxy.size.width * CGFloat(min(max(value, 0), 1))) : 0)
             }
@@ -315,7 +315,7 @@ struct WaterChart: View {
                 let value = hours.indices.contains(hour) ? hours[hour] : 0
                 VStack(spacing: 2) {
                     ZStack(alignment: .bottom) {
-                        Capsule().fill(Color.white.opacity(0.07))
+                        Capsule().fill(Color.ink.opacity(0.07))
                         if value > 0 {
                             Capsule()
                                 .fill(hour == current ? HealthPage.blue : Color(red: 0.16, green: 0.47, blue: 0.75))
@@ -325,7 +325,7 @@ struct WaterChart: View {
                     .frame(width: 5.6, height: 52)
                     Text(hour % 3 == 0 ? String(format: "%02d", hour) : " ")
                         .font(.system(size: 7.5))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(Color.ink.opacity(0.45))
                         .fixedSize()
                 }
             }

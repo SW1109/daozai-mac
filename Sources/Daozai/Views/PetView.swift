@@ -198,7 +198,7 @@ final class PetFace: @unchecked Sendable {
                 if n == 0 { path.move(to: point) } else { path.addLine(to: point) }
             }
             let stroke = state == .music ? 3.6 - 0.8 * Self.smoothstep(0.5, 1.5, abs(eye.spread)) : 3.6
-            canvas.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: stroke, lineCap: .round, lineJoin: .round))
+            canvas.stroke(path, with: .color(Color.ink), style: StrokeStyle(lineWidth: stroke, lineCap: .round, lineJoin: .round))
         }
 
         switch state {
@@ -238,7 +238,7 @@ final class PetFace: @unchecked Sendable {
         let pulse = sin(age * 2) * 0.5 + 0.5
         func mouth(_ rx: Double, _ ry: Double) {
             let rect = CGRect(x: cx - 0.8 - rx, y: 20.7 + y - ry, width: rx * 2, height: ry * 2)
-            canvas.stroke(Path(ellipseIn: rect), with: .color(.white), lineWidth: 0.9)
+            canvas.stroke(Path(ellipseIn: rect), with: .color(Color.ink), lineWidth: 0.9)
         }
         func line(_ points: [(Double, Double)], _ width: Double) {
             var path = Path()
@@ -246,7 +246,7 @@ final class PetFace: @unchecked Sendable {
                 let p = CGPoint(x: cx + point.0, y: point.1 + y)
                 if index == 0 { path.move(to: p) } else { path.addLine(to: p) }
             }
-            canvas.stroke(path, with: .color(.white), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+            canvas.stroke(path, with: .color(Color.ink), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
         }
         switch pose {
         case .microphone: mouth(1.1, 0.8 + pulse * 0.5)
@@ -264,8 +264,8 @@ final class PetFace: @unchecked Sendable {
             var stem = Path()
             stem.move(to: CGPoint(x: cx + 16, y: noteY - 3)); stem.addLine(to: CGPoint(x: cx + 16, y: noteY + 3))
             stem.move(to: CGPoint(x: cx + 16, y: noteY - 3)); stem.addLine(to: CGPoint(x: cx + 19, y: noteY - 2))
-            canvas.stroke(stem, with: .color(.white), style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
-            canvas.fill(Path(ellipseIn: CGRect(x: cx + 13.3, y: noteY + 1.5, width: 3, height: 3)), with: .color(.white))
+            canvas.stroke(stem, with: .color(Color.ink), style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
+            canvas.fill(Path(ellipseIn: CGRect(x: cx + 13.3, y: noteY + 1.5, width: 3, height: 3)), with: .color(Color.ink))
         }
     }
 

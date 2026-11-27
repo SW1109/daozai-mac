@@ -15,7 +15,7 @@ struct TodoPage: View {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     Text("\(progress.done)")
-                        .foregroundStyle(progress.total > 0 && progress.done == progress.total ? Color.green : Color.white)
+                        .foregroundStyle(progress.total > 0 && progress.done == progress.total ? Color.green : Color.ink)
                         .contentTransition(.numericText())
                     Text("/\(progress.total)")
                         .contentTransition(.numericText())
@@ -25,10 +25,10 @@ struct TodoPage: View {
                 .animation(.spring(response: 0.35, dampingFraction: 0.6), value: progress.done)
                 Text(progress.total > 0 && progress.done == progress.total ? "今天的都做完了" : "今天已完成")
                     .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(Color.ink.opacity(0.5))
                 GeometryReader { proxy in
                     ZStack(alignment: .leading) {
-                        Capsule().fill(Color.white.opacity(0.1))
+                        Capsule().fill(Color.ink.opacity(0.1))
                         Capsule().fill(Color.green)
                             .frame(width: progress.total > 0 ? max(4, proxy.size.width * CGFloat(progress.done) / CGFloat(progress.total)) : 0)
                     }
@@ -43,7 +43,7 @@ struct TodoPage: View {
                         .font(.system(size: 11.5, weight: .semibold))
                         .padding(.horizontal, 11)
                         .frame(height: 26)
-                        .background(Capsule().fill(Color.white.opacity(editor.isEditing ? 0.06 : 0.14)))
+                        .background(Capsule().fill(Color.ink.opacity(editor.isEditing ? 0.06 : 0.14)))
                 }
                 .buttonStyle(PressScaleStyle())
                 .disabled(editor.isEditing)
@@ -52,7 +52,7 @@ struct TodoPage: View {
                 } label: {
                     Text("管理全部")
                         .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(Color.ink.opacity(0.45))
                 }
                 .buttonStyle(.plain)
             }
@@ -60,7 +60,7 @@ struct TodoPage: View {
 
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.white.opacity(0.06))
+                    .fill(Color.ink.opacity(0.06))
                 if editor.isEditing {
                     TodoIslandEditor(editor: editor)
                         .padding(8)
@@ -69,10 +69,10 @@ struct TodoPage: View {
                     VStack(spacing: 6) {
                         Image(systemName: "checklist")
                             .font(.system(size: 24, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.35))
+                            .foregroundStyle(Color.ink.opacity(0.35))
                         Text("今天还没有安排")
                             .font(.system(size: 11))
-                            .foregroundStyle(.white.opacity(0.45))
+                            .foregroundStyle(Color.ink.opacity(0.45))
                     }
                     .transition(.opacity)
                 } else {
@@ -109,7 +109,7 @@ struct TodoRow: View {
             } label: {
                 ZStack {
                     Circle()
-                        .strokeBorder(Color.white.opacity(done ? 0 : 0.45), lineWidth: 1.3)
+                        .strokeBorder(Color.ink.opacity(done ? 0 : 0.45), lineWidth: 1.3)
                     Circle()
                         .fill(Color.green)
                         .scaleEffect(done ? 1 : 0.2)
@@ -130,15 +130,15 @@ struct TodoRow: View {
 
             Text(item.text)
                 .font(.system(size: 12, weight: .medium))
-                .strikethrough(done, color: .white.opacity(0.5))
-                .foregroundStyle(.white.opacity(done ? 0.4 : (scheduled ? 0.92 : 0.45)))
+                .strikethrough(done, color: Color.ink.opacity(0.5))
+                .foregroundStyle(Color.ink.opacity(done ? 0.4 : (scheduled ? 0.92 : 0.45)))
                 .lineLimit(1)
                 .truncationMode(.tail)
             let tag = TodoRepeat.tag(item.repeatMask)
             if !tag.isEmpty {
                 Text(tag)
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(scheduled ? Color(red: 0.45, green: 0.7, blue: 1) : .white.opacity(0.4))
+                    .foregroundStyle(scheduled ? Color(red: 0.45, green: 0.7, blue: 1) : Color.ink.opacity(0.4))
                     .lineLimit(1)
                     .fixedSize()
             }
@@ -157,7 +157,7 @@ struct TodoRow: View {
             } label: {
                 Image(systemName: "pencil")
                     .font(.system(size: 9.5, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(Color.ink.opacity(0.45))
                     .frame(width: 18, height: 20)
                     .contentShape(Rectangle())
             }
@@ -168,7 +168,7 @@ struct TodoRow: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.35))
+                    .foregroundStyle(Color.ink.opacity(0.35))
                     .frame(width: 16, height: 20)
                     .contentShape(Rectangle())
             }
@@ -177,7 +177,7 @@ struct TodoRow: View {
         }
         .frame(height: 24)
         .padding(.trailing, 2)
-        .background(RoundedRectangle(cornerRadius: 7).fill(Color.white.opacity(0.001)))
+        .background(RoundedRectangle(cornerRadius: 7).fill(Color.ink.opacity(0.001)))
     }
 }
 
@@ -204,7 +204,7 @@ struct TodoIslandEditor: View {
             }
             .padding(.horizontal, 8)
             .frame(height: 26)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.08)))
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.ink.opacity(0.08)))
             .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Self.blue.opacity(0.65), lineWidth: 1))
 
             HStack(spacing: 6) {
@@ -213,10 +213,10 @@ struct TodoIslandEditor: View {
                 } label: {
                     Label("提醒", systemImage: editor.remind ? "bell.fill" : "bell")
                         .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(editor.remind ? Color.orange : Color.white.opacity(0.6))
+                        .foregroundStyle(editor.remind ? Color.orange : Color.ink.opacity(0.6))
                         .padding(.horizontal, 8)
                         .frame(height: 22)
-                        .background(Capsule().fill(Color.white.opacity(editor.remind ? 0.14 : 0.07)))
+                        .background(Capsule().fill(Color.ink.opacity(editor.remind ? 0.14 : 0.07)))
                 }
                 .buttonStyle(PressScaleStyle())
                 if editor.remind {
@@ -233,7 +233,7 @@ struct TodoIslandEditor: View {
             HStack(spacing: 4) {
                 Text("重复")
                     .font(.system(size: 10))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(Color.ink.opacity(0.5))
                 ForEach(0..<7, id: \.self) { index in
                     let on = editor.repeatMask & (1 << index) != 0
                     Button {
@@ -241,9 +241,9 @@ struct TodoIslandEditor: View {
                     } label: {
                         Text(TodoRepeat.names[index])
                             .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(on ? Color.white : Color.white.opacity(0.55))
+                            .foregroundStyle(on ? Color.ink : Color.ink.opacity(0.55))
                             .frame(width: 19, height: 19)
-                            .background(Circle().fill(on ? Self.blue : Color.white.opacity(0.08)))
+                            .background(Circle().fill(on ? Self.blue : Color.ink.opacity(0.08)))
                     }
                     .buttonStyle(PressScaleStyle())
                 }
@@ -261,7 +261,7 @@ struct TodoIslandEditor: View {
                 Button("取消") { withAnimation(Motion.page) { editor.cancel() } }
                     .buttonStyle(.plain)
                     .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(Color.ink.opacity(0.6))
                 Button {
                     withAnimation(Motion.page) { editor.commit() }
                 } label: {
@@ -269,12 +269,13 @@ struct TodoIslandEditor: View {
                         .font(.system(size: 10.5, weight: .semibold))
                         .padding(.horizontal, 12)
                         .frame(height: 22)
+                        .foregroundStyle(Color.white)
                         .background(Capsule().fill(Self.blue))
                 }
                 .buttonStyle(PressScaleStyle())
                 .disabled(editor.text.trimmingCharacters(in: .whitespaces).isEmpty && editor.editingID == nil)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.ink)
     }
 }

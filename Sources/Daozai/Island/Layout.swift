@@ -92,6 +92,12 @@ struct IslandMetrics: Equatable {
     var showsPeek: Bool
     var showsLyricBelow: Bool
     var showsLyricInBar: Bool
+    /// 胶囊样式时顶部左右两角的圆角（刘海样式为 0）。
+    var topLeft: CGFloat = 0
+    var topRight: CGFloat = 0
+    /// 两侧排得下的常驻组件。
+    var residentLeft: [ResidentItem] = []
+    var residentRight: [ResidentItem] = []
 
     /// 含两侧肩部的外框宽度。
     var shapeWidth: CGFloat { bodySize.width + flare * 2 }

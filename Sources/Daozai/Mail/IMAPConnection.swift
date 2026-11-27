@@ -255,6 +255,11 @@ final class IMAPConnection: @unchecked Sendable {
     /// 发一条带标签的命令，返回期间收到的所有未标记响应。NO / BAD 抛 `rejected`。
     @discardableResult
     func command(_ text: String, timeout: TimeInterval = 30) async throws -> [IMAPResponse] {
+        try await commandWithStatus(text, timeout: timeout).untagged
+    }
+
+    /// 同 `command`，另外返回带标签的那行 OK（有些服务器把 COPYUID 之类的回执放在这里）。
+    func commandWithStatus(_ text: String, timeout: TimeInterval = 30) async throws -> (untagged: [IMAPResponse], status: String) {
         let tag = nextTag()
         try await send("\(tag) \(text)\r\n")
         var untagged: [IMAPResponse] = []
@@ -262,7 +267,7 @@ final class IMAPConnection: @unchecked Sendable {
             let response = try await readResponse(timeout: timeout)
             if response.line.hasPrefix(tag + " ") {
                 let status = response.line.dropFirst(tag.count + 1)
-                if status.uppercased().hasPrefix("OK") { return untagged }
+                if status.uppercased().hasPrefix("OK") { return (untagged, String(status)) }
                 throw IMAPError.rejected(String(status.drop(while: { $0 != " " }).dropFirst()))
             }
             untagged.append(response)
@@ -307,7 +312,16 @@ final class IMAPConnection: @unchecked Sendable {
 
     /// 只读打开收件箱：任何操作都不会改变已读状态。
     func examine(_ name: String = "INBOX") async throws -> Mailbox {
-        let untagged = try await command("EXAMINE \(Self.quote(name))")
+        try await openMailbox("EXAMINE", name)
+    }
+
+    /// 可写打开：只在用户打开「同步邮件操作到邮箱」后整理邮件时用，用完马上退出。
+    func select(_ name: String = "INBOX") async throws -> Mailbox {
+        try await openMailbox("SELECT", name)
+    }
+
+    private func openMailbox(_ verb: String, _ name: String) async throws -> Mailbox {
+        let untagged = try await command("\(verb) \(Self.quote(name))")
         var box = Mailbox()
         for response in untagged {
             let line = response.line.uppercased()
@@ -352,6 +366,165 @@ final class IMAPConnection: @unchecked Sendable {
             return Message(uid: uid, date: Self.internalDate(in: line), raw: raw, seen: line.uppercased().contains("\\SEEN"))
         }
         return nil
+    }
+
+    // MARK: - 整理（同步到服务器）
+
+    struct ListEntry: Equatable {
+        /// 服务器上的原始名称（修改版 UTF-7），命令里原样使用。
+        var name: String
+        var attributes: [String]
+
+        var selectable: Bool {
+            !attributes.contains { $0.caseInsensitiveCompare("\\Noselect") == .orderedSame || $0.caseInsensitiveCompare("\\NonExistent") == .orderedSame }
+        }
+    }
+
+    func list() async throws -> [ListEntry] {
+        let untagged = try await command(#"LIST "" "*""#)
+        return untagged.compactMap { Self.parseList($0) }
+    }
+
+    /// `* LIST (\HasNoChildren \Trash) "/" "Deleted Messages"`；名称也可能是不带引号的单词或字面量。
+    static func parseList(_ response: IMAPResponse) -> ListEntry? {
+        var rest = Substring(response.line)
+        guard rest.uppercased().hasPrefix("* LIST ") else { return nil }
+        rest = rest.dropFirst(7)
+        guard rest.first == "(", let close = rest.firstIndex(of: ")") else { return nil }
+        let attributes = rest[rest.index(after: rest.startIndex)..<close].split(separator: " ").map(String.init)
+        rest = rest[rest.index(after: close)...].drop(while: { $0 == " " })
+        // 层级分隔符："/"、"." 或 NIL。
+        if rest.first == "\"" {
+            guard let (_, after) = quoted(rest) else { return nil }
+            rest = after
+        } else if rest.uppercased().hasPrefix("NIL") {
+            rest = rest.dropFirst(3)
+        } else {
+            return nil
+        }
+        rest = rest.drop(while: { $0 == " " })
+        let name: String
+        if rest.first == "\"" {
+            guard let (value, _) = quoted(rest) else { return nil }
+            name = value
+        } else if rest.first == "{", let end = rest.firstIndex(of: "}"),
+                  let index = Int(rest[rest.index(after: rest.startIndex)..<end]), response.literals.indices.contains(index) {
+            name = String(decoding: response.literals[index], as: UTF8.self)
+        } else {
+            name = String(rest).trimmingCharacters(in: .whitespaces)
+        }
+        guard !name.isEmpty else { return nil }
+        return ListEntry(name: name, attributes: attributes)
+    }
+
+    /// 从开头的引号字符串里取值，返回值和剩下的部分。
+    private static func quoted(_ text: Substring) -> (String, Substring)? {
+        var value = ""
+        var index = text.index(after: text.startIndex)
+        var escaped = false
+        while index < text.endIndex {
+            let ch = text[index]
+            if escaped {
+                value.append(ch)
+                escaped = false
+            } else if ch == "\\" {
+                escaped = true
+            } else if ch == "\"" {
+                return (value, text[text.index(after: index)...])
+            } else {
+                value.append(ch)
+            }
+            index = text.index(after: index)
+        }
+        return nil
+    }
+
+    /// 移动一封邮件。服务器支持 UIDPLUS 时返回它在目标文件夹里的新 UID。
+    func uidMove(_ uid: UInt32, to mailbox: String) async throws -> UInt32? {
+        let result = try await commandWithStatus("UID MOVE \(uid) \(Self.quote(mailbox))", timeout: 60)
+        for line in result.untagged.map({ $0.line }) + [result.status] {
+            if let destination = Self.copyUID(line) { return destination }
+        }
+        return nil
+    }
+
+    /// `[COPYUID 1234 5 77]` → 77。移动多封时目标是一个范围，这里只处理单封。
+    static func copyUID(_ line: String) -> UInt32? {
+        guard let range = line.range(of: "[COPYUID ", options: .caseInsensitive) else { return nil }
+        let parts = line[range.upperBound...].prefix { $0 != "]" }.split(separator: " ")
+        guard parts.count == 3 else { return nil }
+        return UInt32(parts[2])
+    }
+
+    /// 读一组邮件的已读标记。不在结果里的说明已经被删除或移走了。
+    func uidFetchFlags(_ uids: [UInt32]) async throws -> [UInt32: Bool] {
+        guard !uids.isEmpty else { return [:] }
+        let set = uids.map { String($0) }.joined(separator: ",")
+        let untagged = try await command("UID FETCH \(set) (UID FLAGS)")
+        var out: [UInt32: Bool] = [:]
+        for response in untagged {
+            let upper = response.line.uppercased()
+            guard upper.contains(" FETCH "), let uid = Self.number(after: "UID ", in: upper).flatMap({ UInt32(exactly: $0) }) else { continue }
+            if upper.contains("\\DELETED") { continue }
+            out[uid] = upper.contains("\\SEEN")
+        }
+        return out
+    }
+
+    /// 文件夹名用的修改版 UTF-7（RFC 3501 §5.1.3）：非 ASCII 字符写成 &…- 。
+    static func modifiedUTF7(_ text: String) -> String {
+        var out = ""
+        var pending: [UInt16] = []
+        func flush() {
+            guard !pending.isEmpty else { return }
+            var bytes: [UInt8] = []
+            for unit in pending { bytes.append(UInt8(unit >> 8)); bytes.append(UInt8(unit & 0xFF)) }
+            let encoded = Data(bytes).base64EncodedString()
+                .replacingOccurrences(of: "=", with: "")
+                .replacingOccurrences(of: "/", with: ",")
+            out += "&" + encoded + "-"
+            pending.removeAll()
+        }
+        for scalar in text.unicodeScalars {
+            if scalar.value >= 0x20 && scalar.value <= 0x7E {
+                flush()
+                out += scalar == "&" ? "&-" : String(scalar)
+            } else {
+                pending.append(contentsOf: Array(String(scalar).utf16))
+            }
+        }
+        flush()
+        return out
+    }
+
+    /// 修改版 UTF-7 → 显示用的文字。
+    static func decodeModifiedUTF7(_ text: String) -> String {
+        var out = ""
+        var rest = Substring(text)
+        while let amp = rest.firstIndex(of: "&") {
+            out += rest[..<amp]
+            let after = rest[rest.index(after: amp)...]
+            guard let dash = after.firstIndex(of: "-") else { out += after; return out }
+            let chunk = after[..<dash]
+            if chunk.isEmpty {
+                out += "&"
+            } else {
+                var b64 = chunk.replacingOccurrences(of: ",", with: "/")
+                while b64.count % 4 != 0 { b64 += "=" }
+                if let data = Data(base64Encoded: b64), data.count % 2 == 0 {
+                    var units: [UInt16] = []
+                    var i = 0
+                    let bytes = [UInt8](data)
+                    while i + 1 < bytes.count { units.append(UInt16(bytes[i]) << 8 | UInt16(bytes[i + 1])); i += 2 }
+                    out += String(decoding: units, as: UTF16.self)
+                } else {
+                    out += "&" + chunk + "-"
+                }
+            }
+            rest = after[after.index(after: dash)...]
+        }
+        out += rest
+        return out
     }
 
     /// 推送等待：有新邮件返回 true，等满 `maxWait` 没动静返回 false。服务器不支持 IDLE 时抛 `rejected`。

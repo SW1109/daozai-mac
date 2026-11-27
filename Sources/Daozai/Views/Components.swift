@@ -14,10 +14,10 @@ struct ArtworkView: View {
                     .aspectRatio(contentMode: .fill)
             } else {
                 ZStack {
-                    Color.white.opacity(0.12)
+                    Color.ink.opacity(0.12)
                     Image(systemName: "music.note")
                         .font(.system(size: size * 0.45, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.7))
+                        .foregroundStyle(Color.ink.opacity(0.7))
                 }
             }
         }
@@ -29,7 +29,7 @@ struct ArtworkView: View {
 /// 收起时右侧翅膀里的律动条。暂停时停住，不占用刷新。
 struct EqualizerBars: View {
     var playing: Bool
-    var color: Color = .white
+    var color: Color = Color.ink
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: !playing)) { context in
@@ -68,7 +68,7 @@ struct ControlButton: View {
 struct PressHighlightStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .background(Circle().fill(Color.white.opacity(configuration.isPressed ? 0.18 : 0)))
+            .background(Circle().fill(Color.ink.opacity(configuration.isPressed ? 0.18 : 0)))
             .scaleEffect(configuration.isPressed ? 0.9 : 1)
             .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
@@ -87,7 +87,7 @@ struct BatteryGlyph: View {
 
     private var color: Color {
         if charging { return .green }
-        return level <= 20 ? .red : .white
+        return level <= 20 ? .red : Color.ink
     }
 
     static func symbol(level: Int, charging: Bool) -> String {

@@ -98,21 +98,16 @@ struct Peek: Equatable, Identifiable {
 }
 
 /// 收起状态下刘海两侧翅膀的显示内容（由 IslandModel 统一计算，保证尺寸计算与视图完全一致）。
+/// 临时内容（常驻组件见 Resident.swift，排在这些后面）。
 enum CollapsedWingMode: Hashable {
     case none
     case music
     case unread
     case musicAndUnread
-    case network
-    case pinnedQuota
     /// 专注计时中：显示剩余时间。
     case focus
     /// 喝水或久坐提醒待处理。
     case health
-    /// 常驻日期 / 农历。
-    case date
-    /// 岛仔表情。
-    case pet
 }
 
 /// 小岛的状态中心：开合、页面、提示，以及各数据服务。
@@ -174,11 +169,15 @@ final class IslandModel: ObservableObject {
     let clipboard = ClipboardHistory()
     let volume = VolumeControl()
     let pet = PetModel()
+    /// 悬浮云皮肤的光晕位置。
+    let fluidPointer = FluidPointer()
     let updater = Updater()
     private var dragExitWork: DispatchWorkItem?
     private var lastUnreadPeek: [String: Date] = [:]
 
     private var pointerInside = false
+    /// 上一次排布时常驻组件的指纹（见 Resident.swift）。
+    private(set) var residentKey = ""
     private var pointerOverNotch = false
     private var hoverWork: DispatchWorkItem?
     private var leaveWork: DispatchWorkItem?
@@ -228,6 +227,21 @@ final class IslandModel: ObservableObject {
         }
         health.start()
         mail.onArrival = { [weak self] item in self?.mailArrived(item) }
+        mail.syncToServer = { [weak self] in self?.prefs.mailSyncOperations ?? false }
+        mail.codeHideSeconds = { [weak self] in self?.prefs.mailCodeHide ?? 0 }
+        prefs.$mailSyncOperations
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.mail.modeChanged() }
+            .store(in: &cancellables)
+        // 验证码遮挡设置一改，邮件页和阅读窗口马上按新设置显示。
+        prefs.$mailCodeHide
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.mail.objectWillChange.send() }
+            .store(in: &cancellables)
         shelf.start()
         clipboard.start()
         startPet()
@@ -264,21 +278,34 @@ final class IslandModel: ObservableObject {
             .sink { [weak self] _ in self?.updateHovering() }
             .store(in: &cancellables)
 
-        // 网速、置顶额度出现或消失时翅膀会伸缩：根视图没有直接观察这两个服务，这里转一下。
-        Publishers.Merge(
-            performance.$latest.map { $0 != nil }.removeDuplicates().map { _ in () },
-            quota.$snapshots.map { $0.isEmpty }.removeDuplicates().map { _ in () }
-        )
-        .dropFirst()
+        // 常驻组件的内容或宽度变了（天气温度、蓝牙电量、跨天……），翅膀要跟着伸缩。
+        // 根视图没有直接观察这些服务：这里比较一下常驻组件的「指纹」，变了才通知重新排布。
+        Publishers.MergeMany([
+            performance.$latest.map { $0 != nil }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            quota.$snapshots.map { _ in () }.eraseToAnyPublisher(),
+            weather.$snapshot.map { _ in () }.eraseToAnyPublisher(),
+            bluetooth.$connected.map { _ in () }.eraseToAnyPublisher(),
+            battery.$level.map { _ in () }.eraseToAnyPublisher(),
+            clock.$now.map { DayKey.string($0) }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            prefs.$residentItems.map { _ in () }.eraseToAnyPublisher(),
+            prefs.$residentBluetooth.map { _ in () }.eraseToAnyPublisher(),
+            prefs.$minimalIsland.map { _ in () }.eraseToAnyPublisher(),
+        ])
         .receive(on: RunLoop.main)
-        .sink { [weak self] _ in self?.objectWillChange.send() }
+        .map { [weak self] _ in MainActor.assumeIsolated { self?.residentSignature ?? "" } }
+        .removeDuplicates()
+        .dropFirst()
+        .sink { [weak self] signature in
+            self?.residentKey = signature
+            self?.objectWillChange.send()
+        }
         .store(in: &cancellables)
 
         // 仅在「性能」页打开，或设置开启了收起态常驻网速时采样；进程排行只在性能页打开时收集。
         let perfPageVisible = Publishers.CombineLatest($isOpen, $page)
             .map { open, page in open && page == .performance }
-        let collapsedNetworkOn = Publishers.CombineLatest(prefs.$showCollapsedWings, prefs.$collapsedAccessory)
-            .map { wings, accessory in wings && accessory == .network }
+        let collapsedNetworkOn = Publishers.CombineLatest(prefs.$showCollapsedWings, prefs.$residentItems)
+            .map { wings, items in wings && items.contains { $0.needsPerformance } }
         performance.bind(
             visible: Publishers.CombineLatest(perfPageVisible, collapsedNetworkOn)
                 .map { $0 || $1 }
@@ -438,7 +465,7 @@ final class IslandModel: ObservableObject {
             .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in
-                guard let self, self.prefs.collapsedAccessory == .pet else { return }
+                guard let self, self.prefs.residentItems.contains(.pet) else { return }
                 self.pet.update()
             }
             .store(in: &cancellables)
@@ -449,35 +476,64 @@ final class IslandModel: ObservableObject {
     /// 计算当前收起状态下刘海两侧翅膀该显示的内容。
     var collapsedWingMode: CollapsedWingMode {
         guard prefs.showCollapsedWings else { return .none }
-        let hasMusic = prefs.showMusicWings && (nowPlaying.current?.isPlaying ?? false)
+        // 极简模式：不伸出封面，只在有未读、专注、健康提醒时伸出。
+        let hasMusic = prefs.showMusicWings && !prefs.minimalIsland && (nowPlaying.current?.isPlaying ?? false)
         let hasUnread = prefs.showUnreadWings && !unread.items.isEmpty
         if hasMusic && hasUnread { return .musicAndUnread }
         if hasUnread { return .unread }
         if focus.running { return .focus }
         if health.waterPending || health.sitPending { return .health }
-        if hasMusic && !(prefs.collapsedAccessory == .pet && prefs.petSingsAlong) { return .music }
-        switch prefs.collapsedAccessory {
-        case .pet:
-            return .pet
-        case .none:
-            return .none
-        case .network:
-            return performance.latest != nil ? .network : .none
-        case .pinnedQuota:
-            return quota.pinnedDisplay != nil ? .pinnedQuota : .none
-        case .date, .dateLunar, .lunar:
-            return .date
-        }
+        // 岛仔在唱的时候，封面和律动条交给岛仔。
+        if hasMusic && !petIsSinging { return .music }
+        return .none
     }
 
     var metrics: IslandMetrics {
+        var m = baseMetrics
+        guard prefs.islandOutline == .pill else { return m }
+        // 胶囊：去掉顶部外翻的肩，顶部两角改成圆角。
+        // 有刘海的屏幕上，刘海是黑色的硬件，挨着刘海的那一角不能圆，不然刘海旁边会露出一小条菜单栏；
+        // 所以每一角最多圆到这一侧伸出刘海的宽度。
+        m.flare = 0
+        m.flareHeight = 0.5
+        let collapsedPlain = !isOpen && !m.showsPeek && !m.showsLyricBelow
+        if collapsedPlain {
+            m.radius = m.band / 2
+        }
+        let top = collapsedPlain ? m.band / 2 : min(m.radius, isOpen ? 16 : 14)
+        if geometry.hasNotch {
+            m.topLeft = min(top, max(0, m.leftWing))
+            m.topRight = min(top, max(0, m.rightWing))
+        } else {
+            m.topLeft = top
+            m.topRight = top
+        }
+        return m
+    }
+
+    /// 展开后顶栏两侧各要多宽才放得下：左边日期 + 图钉 + 齿轮，右边电量 + 时间（含时段和秒）。
+    /// 宽度按实际文字量，不会因为开了秒、12 小时制而被截断。
+    func headerSideWidth() -> CGFloat {
+        let date = Formatters.monthDayWeek.string(from: clock.now)
+        let left = ResidentFormat.width(date, size: 12, weight: .semibold) + 6 + 18 + 6 + 18
+        // 时间用最宽的写法量（两位小时），每秒变化时宽度不变。
+        var right = ResidentFormat.width(ClockOptions.current.text(hour: 10, minute: 58, second: 58), size: 12, weight: .semibold, digits: true)
+        if battery.hasBattery {
+            right += 26 + 6 + ResidentFormat.width("100%", size: 11, weight: .medium, digits: true) + 6
+        }
+        // 20：岛体左右内边距；12：离刘海留一点空。
+        return (max(left, right) + 20 + 12).rounded(.up)
+    }
+
+    private var baseMetrics: IslandMetrics {
         let notchWidth = geometry.notchSize.width
         let band = geometry.notchSize.height
         let maxWing = Layout.maxWing(notchWidth: notchWidth)
 
         if isOpen {
             let f = prefs.islandScale.factor
-            let width = max((Layout.openMinWidth * f).rounded(), notchWidth + (Layout.openSideRoom * f).rounded())
+            let side = max((Layout.openSideRoom * f / 2).rounded(), headerSideWidth())
+            let width = max((Layout.openMinWidth * f).rounded(), notchWidth + side * 2)
             return IslandMetrics(
                 bodySize: CGSize(width: min(width, notchWidth + maxWing * 2), height: band + Layout.openContentHeight(for: page, scale: f)),
                 leftWing: (width - notchWidth) / 2, rightWing: (width - notchWidth) / 2, centerOffsetX: 0,
@@ -498,12 +554,12 @@ final class IslandModel: ObservableObject {
             )
         }
 
-        let wings = collapsedWings(band: band)
-        var left = wings.left
-        var right = wings.right
-        let line = lyrics.collapsedLine
+        let line = prefs.minimalIsland ? nil : lyrics.collapsedLine
         let inBar = line != nil && prefs.collapsedLyricsPlacement == .menuBarLeft
         let below = line != nil && prefs.collapsedLyricsPlacement == .belowNotch
+        let wings = collapsedWings(band: band, reserveLeft: inBar ? Layout.lyricInBarWidth : 0)
+        var left = wings.left
+        var right = wings.right
         if inBar {
             // 歌词放在菜单栏里、刘海左边，只往左长，不挡下方的应用窗口，也不挡右边的状态栏图标。
             left += Layout.lyricInBarWidth
@@ -541,12 +597,13 @@ final class IslandModel: ObservableObject {
             // 岛体中心相对刘海中心的偏移：左边长、右边短时整体往左挪，刘海仍然对齐。
             centerOffsetX: (right - left) / 2,
             flare: flare, flareHeight: flare, radius: radius,
-            band: band, notchWidth: notchWidth, showsPeek: false, showsLyricBelow: below, showsLyricInBar: inBar
+            band: band, notchWidth: notchWidth, showsPeek: false, showsLyricBelow: below, showsLyricInBar: inBar,
+            residentLeft: wings.residentLeft, residentRight: wings.residentRight
         )
     }
 
-    /// 收起时两侧翅膀各自的宽度（不含歌词）。「仅向左」时右边为 0，内容都放到左边。
-    func collapsedWings(band: CGFloat) -> (left: CGFloat, right: CGFloat) {
+    /// 临时内容（放歌、未读、专注、健康提醒）在两侧各占多宽（含留白，不含常驻组件和歌词）。
+    func primaryWings(band: CGFloat) -> (left: CGFloat, right: CGFloat) {
         let unit = (band * 1.25).rounded()
         let leftOnly = prefs.wingDirection == .leftOnly
         switch collapsedWingMode {
@@ -558,25 +615,23 @@ final class IslandModel: ObservableObject {
             return leftOnly ? (unit + 30, 0) : (unit, unit)
         case .musicAndUnread:
             return leftOnly ? (unit + 32, 0) : (unit, unit)
-        case .network:
-            return leftOnly ? (max(unit + 30, 70), 0) : (max((band * 1.85).rounded(), 60), max((band * 1.85).rounded(), 60))
-        case .pinnedQuota:
-            return leftOnly ? (120, 0) : (max((band * 1.85).rounded(), 60), max((band * 1.85).rounded(), 60))
         case .focus:
             return leftOnly ? (unit + 40, 0) : (unit + 14, unit + 14)
         case .health:
             let both = health.waterPending && health.sitPending
             return leftOnly ? (unit + (both ? 16 : 2), 0) : (unit, unit + 8)
-        case .pet:
-            let playing = nowPlaying.current?.isPlaying ?? false
-            return leftOnly ? (unit + (playing ? 30 : 14), 0) : (unit + 12, playing ? unit : unit - 6)
-        case .date:
-            switch prefs.collapsedAccessory {
-            case .date: return leftOnly ? (92, 0) : (62, 44)
-            case .lunar: return leftOnly ? (88, 0) : (62, 44)
-            default: return leftOnly ? (90, 0) : (62, 62)
-            }
         }
+    }
+
+    /// 收起时两侧翅膀的排布（临时内容 + 排得下的常驻组件，不含歌词）。
+    func collapsedWings(band: CGFloat, reserveLeft: CGFloat = 0) -> WingPlan {
+        let maxWing = Layout.maxWing(notchWidth: geometry.notchSize.width) - Layout.hoverSwell
+        return wingPlan(
+            band: band,
+            primary: primaryWings(band: band),
+            leftBudget: max(0, maxWing - reserveLeft),
+            rightBudget: max(0, maxWing)
+        )
     }
 
     /// 可交互区域（屏幕坐标）。窗口只在指针进入这里时才接收鼠标，其余区域点击穿透。
@@ -796,7 +851,8 @@ final class IslandModel: ObservableObject {
     }
 
     /// 点按收起状态的小岛：提示带动作时执行动作，否则展开。
-    func tapCollapsed() {
+    /// 点收起的小岛。`target`：点的是某个常驻组件时，打开它对应的页。
+    func tapCollapsed(open target: IslandPage? = nil) {
         guard let action = peek?.action else {
             // 点在刘海外侧：记下收起的岛的位置，展开后这块也算在岛上（见 tapAnchor）。
             let outside = !pointerOverNotch
@@ -805,8 +861,10 @@ final class IslandModel: ObservableObject {
                 let m = metrics
                 tapAnchor = CGRect(x: m.centerOffsetX - m.shapeWidth / 2 - 6, y: 0, width: m.shapeWidth + 12, height: m.bodySize.height + 6)
             }
-            // 有未读、又没在放歌时，点小岛直接看消息。
-            if !unread.items.isEmpty && !(nowPlaying.current?.isPlaying ?? false) {
+            if let target, prefs.isPageEnabled(target) {
+                page = target
+            } else if !unread.items.isEmpty && !(nowPlaying.current?.isPlaying ?? false) {
+                // 有未读、又没在放歌时，点小岛直接看消息。
                 page = .messages
             } else if health.waterPending || health.sitPending {
                 // 有待处理的健康提醒：直接打开对应的那一屏。

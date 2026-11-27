@@ -11,7 +11,7 @@ struct QuotaPage: View {
             VStack(spacing: 8) {
                 Image(systemName: "gauge.with.dots.needle.50percent")
                     .font(.system(size: 22))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(Color.ink.opacity(0.5))
                 Text("还没有连接 AI 额度")
                     .font(.system(size: 12, weight: .semibold))
                 Button("去设置添加") {
@@ -21,7 +21,7 @@ struct QuotaPage: View {
                 .font(.system(size: 11, weight: .semibold))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(Capsule().fill(Color.white.opacity(0.14)))
+                .background(Capsule().fill(Color.ink.opacity(0.14)))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -29,7 +29,7 @@ struct QuotaPage: View {
                 HStack {
                     Text("AI 额度")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.6))
+                        .foregroundStyle(Color.ink.opacity(0.6))
                     Spacer()
                     if !quota.refreshing.isEmpty {
                         ProgressView().controlSize(.mini)
@@ -43,7 +43,7 @@ struct QuotaPage: View {
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(Color.ink.opacity(0.6))
                     .help("全部刷新")
                 }
                 ScrollView(.vertical, showsIndicators: false) {
@@ -103,13 +103,13 @@ struct QuotaRow: View {
                                 .font(.system(size: 9, weight: .semibold))
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
-                                .background(Capsule().fill(Color.white.opacity(0.12)))
+                                .background(Capsule().fill(Color.ink.opacity(0.12)))
                                 .lineLimit(1)
                         }
                     }
                     Text(detail)
                         .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(error != nil ? Color.orange : Color.white.opacity(0.5))
+                        .foregroundStyle(error != nil ? Color.orange : Color.ink.opacity(0.5))
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
@@ -132,7 +132,7 @@ struct QuotaRow: View {
                 if hasDetails {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: 9, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.4))
+                        .foregroundStyle(Color.ink.opacity(0.4))
                 }
             }
             .contentShape(Rectangle())
@@ -151,7 +151,7 @@ struct QuotaRow: View {
                                 .monospacedDigit()
                         }
                         .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.68))
+                        .foregroundStyle(Color.ink.opacity(0.68))
                     }
                     ForEach(Array(snapshot.balances.dropFirst())) { item in
                         HStack {
@@ -162,12 +162,12 @@ struct QuotaRow: View {
                                 .monospacedDigit()
                         }
                         .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.68))
+                        .foregroundStyle(Color.ink.opacity(0.68))
                     }
                     if let note = snapshot.note, !note.isEmpty {
                         Text(note)
                             .font(.system(size: 10))
-                            .foregroundStyle(.white.opacity(0.55))
+                            .foregroundStyle(Color.ink.opacity(0.55))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -177,7 +177,7 @@ struct QuotaRow: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(0.06)))
+        .background(RoundedRectangle(cornerRadius: 9).fill(Color.ink.opacity(0.06)))
         .opacity(error != nil && snapshot != nil ? 0.75 : 1)
     }
 
@@ -219,7 +219,7 @@ struct QuotaRing: View {
     var body: some View {
         VStack(spacing: 1) {
             ZStack {
-                Circle().stroke(Color.white.opacity(0.12), lineWidth: 3)
+                Circle().stroke(Color.ink.opacity(0.12), lineWidth: 3)
                 Circle()
                     .trim(from: 0, to: CGFloat(min(max(window.remaining / 100, 0), 1)))
                     .stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
@@ -232,7 +232,7 @@ struct QuotaRing: View {
             .frame(width: 26, height: 26)
             Text(window.label)
                 .font(.system(size: 8, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.5))
+                .foregroundStyle(Color.ink.opacity(0.5))
                 .lineLimit(1)
                 .frame(maxWidth: 44)
         }

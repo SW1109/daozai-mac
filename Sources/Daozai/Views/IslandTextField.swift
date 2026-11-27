@@ -19,13 +19,13 @@ struct IslandTextField: NSViewRepresentable {
         field.drawsBackground = false
         field.focusRingType = .none
         field.font = .systemFont(ofSize: fontSize, weight: .medium)
-        field.textColor = .white
+        field.textColor = IslandPalette.current.inkNS
         field.lineBreakMode = .byTruncatingTail
         field.cell?.usesSingleLineMode = true
         field.cell?.wraps = false
         field.cell?.isScrollable = true
         field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [
-            .foregroundColor: NSColor.white.withAlphaComponent(0.35),
+            .foregroundColor: IslandPalette.current.inkNS.withAlphaComponent(0.35),
             .font: NSFont.systemFont(ofSize: fontSize, weight: .regular),
         ])
         field.delegate = context.coordinator

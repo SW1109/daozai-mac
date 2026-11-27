@@ -6,6 +6,8 @@ struct ParsedMail: Equatable {
     var subject = ""
     var text = ""
     var html = ""
+    /// text/calendar 正文（会议邀请的 .ics 原文）。
+    var calendar = ""
     /// HTML 里加粗 / 标题 / 大字号的片段，纯文本为空时才收集（与上游一致）。
     var emphasized: [String] = []
 
@@ -52,10 +54,11 @@ enum MIME {
         var mail = ParsedMail()
         mail.subject = decodeWords(header(top.headers, "Subject")).trimmingCharacters(in: .whitespacesAndNewlines)
         mail.from = displayName(decodeWords(header(top.headers, "From")))
-        var plain = "", html = ""
-        collect(top, depth: 0, plain: &plain, html: &html)
+        var plain = "", html = "", calendar = ""
+        collect(top, depth: 0, plain: &plain, html: &html, calendar: &calendar)
         mail.text = plain
         mail.html = html
+        mail.calendar = calendar
         if plain.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             mail.emphasized = OTP.emphasized(html)
         }
@@ -100,13 +103,19 @@ enum MIME {
         return Part(headers: headers.map { (name: $0.0, value: $0.1) }, body: body)
     }
 
-    private static func collect(_ part: Part, depth: Int, plain: inout String, html: inout String) {
+    private static func collect(_ part: Part, depth: Int, plain: inout String, html: inout String, calendar: inout String) {
         guard depth < 12 else { return }
         let type = contentType(header(part.headers, "Content-Type"))
         if type.mime.hasPrefix("multipart/"), let boundary = type.params["boundary"], !boundary.isEmpty {
             for child in multipart(part.body, boundary: boundary) {
-                collect(split(child), depth: depth + 1, plain: &plain, html: &html)
+                collect(split(child), depth: depth + 1, plain: &plain, html: &html, calendar: &calendar)
             }
+            return
+        }
+        // 会议邀请：正文里的 text/calendar 和作为附件的 .ics 都收（和岛仔 mail_fetch.rs 一样）。
+        if type.mime == "text/calendar" || type.mime == "application/ics" {
+            let data = transferDecode(part.body, encoding: header(part.headers, "Content-Transfer-Encoding"))
+            calendar += decode(data, charset: type.params["charset"]) + "\n"
             return
         }
         let disposition = header(part.headers, "Content-Disposition").lowercased()

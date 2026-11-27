@@ -58,7 +58,7 @@ struct ShelfPage: View {
             tab(.clipboard, "剪贴板")
         }
         .padding(2)
-        .background(Capsule().fill(Color.white.opacity(0.08)))
+        .background(Capsule().fill(Color.ink.opacity(0.08)))
     }
 
     private func tab(_ value: ShelfStore.Tab, _ title: String) -> some View {
@@ -68,10 +68,10 @@ struct ShelfPage: View {
         } label: {
             Text(title)
                 .font(.system(size: 11.5, weight: .bold))
-                .foregroundStyle(selected ? Color.white : Color.white.opacity(0.5))
+                .foregroundStyle(selected ? Color.ink : Color.ink.opacity(0.5))
                 .padding(.horizontal, 10)
                 .frame(height: 19)
-                .background(Capsule().fill(selected ? Color.white.opacity(0.22) : Color.clear))
+                .background(Capsule().fill(selected ? Color.ink.opacity(0.22) : Color.clear))
         }
         .buttonStyle(PressScaleStyle())
     }
@@ -80,10 +80,10 @@ struct ShelfPage: View {
         Button(action: action) {
             Label(title, systemImage: symbol)
                 .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.75))
+                .foregroundStyle(Color.ink.opacity(0.75))
                 .padding(.horizontal, 9)
                 .frame(height: 20)
-                .background(Capsule().fill(Color.white.opacity(0.1)))
+                .background(Capsule().fill(Color.ink.opacity(0.1)))
         }
         .buttonStyle(PressScaleStyle())
     }
@@ -92,10 +92,10 @@ struct ShelfPage: View {
         Button(action: action) {
             Text(confirming ? "再点一次" : "清空")
                 .font(.system(size: 10.5, weight: .semibold))
-                .foregroundStyle(.white.opacity(confirming ? 1 : 0.75))
+                .foregroundStyle(Color.ink.opacity(confirming ? 1 : 0.75))
                 .padding(.horizontal, 9)
                 .frame(height: 20)
-                .background(Capsule().fill(confirming ? Color(red: 0.6, green: 0.14, blue: 0.18) : Color.white.opacity(0.1)))
+                .background(Capsule().fill(confirming ? Color(red: 0.6, green: 0.14, blue: 0.18) : Color.ink.opacity(0.1)))
                 .animation(.easeOut(duration: 0.15), value: confirming)
         }
         .buttonStyle(PressScaleStyle())
@@ -113,17 +113,17 @@ struct ShelfFiles: View {
             VStack(spacing: 5) {
                 Image(systemName: "tray.and.arrow.down")
                     .font(.system(size: 24, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(Color.ink.opacity(0.6))
                 Text("把文件拖到这儿")
                     .font(.system(size: 12, weight: .semibold))
                 Text("只记位置，不复制文件 · 点一下打开，拖出去可以放到别的应用")
                     .font(.system(size: 10))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(Color.ink.opacity(0.45))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.2), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+                    .strokeBorder(Color.ink.opacity(0.2), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
             )
         } else {
             ScrollView(.horizontal, showsIndicators: false) {
@@ -140,7 +140,7 @@ struct ShelfFiles: View {
                 .animation(.spring(response: 0.4, dampingFraction: 0.78), value: shelf.items)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.05)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.ink.opacity(0.05)))
             // 打开页面时重新看一下文件还在不在（只在这时读文件信息，不在每次重绘时读）。
             .onAppear { shelf.refreshInfo() }
         }
@@ -173,13 +173,13 @@ struct ShelfTile: View {
                         .frame(maxWidth: 62)
                     Text(info.detail)
                         .font(.system(size: 8.5))
-                        .foregroundStyle(exists ? Color.white.opacity(0.45) : Color.orange)
+                        .foregroundStyle(exists ? Color.ink.opacity(0.45) : Color.orange)
                         .lineLimit(1)
                 }
                 .frame(width: 66, height: 82)
                 .background(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.white.opacity(shelf.hovered == url ? 0.09 : 0))
+                        .fill(Color.ink.opacity(shelf.hovered == url ? 0.09 : 0))
                 )
                 .contentShape(Rectangle())
             }
@@ -208,7 +208,7 @@ struct ShelfTile: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 7, weight: .heavy))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(Color.white)
                     .frame(width: 15, height: 15)
                     .background(Circle().fill(Color(red: 0.25, green: 0.18, blue: 0.2)))
                     .contentShape(Circle())
@@ -229,7 +229,7 @@ struct DropOverlay: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .fill(Color.black.opacity(0.55))
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 1.4, dash: [6, 5]))
+                .strokeBorder(Color.ink.opacity(0.9), style: StrokeStyle(lineWidth: 1.4, dash: [6, 5]))
                 .phaseAnimator([false, true]) { content, bright in
                     content.opacity(Motion.reduced ? 1 : (bright ? 1 : 0.45))
                 } animation: { _ in .easeInOut(duration: 0.7) }
@@ -242,7 +242,7 @@ struct DropOverlay: View {
                 Text("松手放进置物架")
                     .font(.system(size: 12, weight: .semibold))
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(Color.ink)
         }
         .allowsHitTesting(false)
     }
@@ -260,7 +260,7 @@ struct ClipboardList: View {
                     .font(.system(size: 12, weight: .semibold))
                 Text("开启后，最近复制的文字会出现在这里")
                     .font(.system(size: 10))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(Color.ink.opacity(0.45))
                 Button {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { clipboard.enabled = true }
                 } label: {
@@ -268,7 +268,7 @@ struct ClipboardList: View {
                         .font(.system(size: 11, weight: .semibold))
                         .padding(.horizontal, 14)
                         .frame(height: 22)
-                        .background(Capsule().fill(Color.white.opacity(0.14)))
+                        .background(Capsule().fill(Color.ink.opacity(0.14)))
                 }
                 .buttonStyle(PressScaleStyle())
             }
@@ -278,12 +278,12 @@ struct ClipboardList: View {
             VStack(spacing: 5) {
                 Image(systemName: "doc.on.clipboard")
                     .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(Color.ink.opacity(0.6))
                 Text("复制的文字会出现在这里")
                     .font(.system(size: 12, weight: .semibold))
                 Text("只记文字，保存在本机；密码管理器标记为敏感的内容不记录")
                     .font(.system(size: 10))
-                    .foregroundStyle(.white.opacity(0.45))
+                    .foregroundStyle(Color.ink.opacity(0.45))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(dashed)
@@ -299,13 +299,14 @@ struct ClipboardList: View {
                 .animation(.spring(response: 0.35, dampingFraction: 0.82), value: clipboard.list)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.05)))
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.ink.opacity(0.05)))
             .overlay(alignment: .bottom) {
                 if let notice = clipboard.notice {
                     Text(notice)
                         .font(.system(size: 10, weight: .semibold))
                         .padding(.horizontal, 10)
                         .frame(height: 20)
+                        .foregroundStyle(Color.white)
                         .background(Capsule().fill(Color.black.opacity(0.7)))
                         .padding(.bottom, 4)
                         .transition(.opacity)
@@ -316,7 +317,7 @@ struct ClipboardList: View {
 
     private var dashed: some View {
         RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .strokeBorder(Color.white.opacity(0.2), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+            .strokeBorder(Color.ink.opacity(0.2), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
     }
 }
 
@@ -339,11 +340,11 @@ struct ClipRow: View {
                             .foregroundStyle(Self.blue)
                             .frame(width: 10)
                     } else {
-                        Circle().fill(Color.white.opacity(0.35)).frame(width: 4, height: 4).frame(width: 10)
+                        Circle().fill(Color.ink.opacity(0.35)).frame(width: 4, height: 4).frame(width: 10)
                     }
                     Text(ClipList.preview(clip.text))
                         .font(.system(size: 11.5))
-                        .foregroundStyle(.white.opacity(0.9))
+                        .foregroundStyle(Color.ink.opacity(0.9))
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 4)
@@ -356,7 +357,7 @@ struct ClipRow: View {
                         Text(clip.at)
                             .font(.system(size: 9.5))
                             .monospacedDigit()
-                            .foregroundStyle(.white.opacity(0.35))
+                            .foregroundStyle(Color.ink.opacity(0.35))
                     }
                 }
                 .padding(.horizontal, 6)
@@ -367,7 +368,7 @@ struct ClipRow: View {
                 )
                 .background(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(Color.white.opacity(clipboard.hoveredID == clip.id ? 0.07 : 0))
+                        .fill(Color.ink.opacity(clipboard.hoveredID == clip.id ? 0.07 : 0))
                 )
                 .contentShape(Rectangle())
             }
@@ -385,7 +386,7 @@ struct ClipRow: View {
             } label: {
                 Image(systemName: clip.pinned ? "pin.slash" : "pin")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(clip.pinned ? Self.blue : Color.white.opacity(0.45))
+                    .foregroundStyle(clip.pinned ? Self.blue : Color.ink.opacity(0.45))
                     .frame(width: 18, height: 20)
                     .contentShape(Rectangle())
             }
@@ -396,7 +397,7 @@ struct ClipRow: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(.white.opacity(0.35))
+                    .foregroundStyle(Color.ink.opacity(0.35))
                     .frame(width: 16, height: 20)
                     .contentShape(Rectangle())
             }

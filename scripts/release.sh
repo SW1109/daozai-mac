@@ -72,18 +72,12 @@ STAGE="$(mktemp -d)"
 trap 'rm -rf "$STAGE"' EXIT
 ditto "$APP" "$STAGE/Daozai.app"
 ln -s /Applications "$STAGE/Applications"
-cat > "$STAGE/打不开时看这里.txt" <<'EOF'
-岛仔没有经过 Apple 公证，第一次打开时系统会拦一下，这是正常的：
+cat > "$STAGE/首次打开说明.txt" <<'EOF'
+1. 把「Daozai」拖进旁边的「Applications（应用程序）」。
+2. 从「应用程序」打开岛仔。若 macOS 拦截，点「完成」，再到「系统设置 → 隐私与安全性」点击「仍要打开」，按系统提示确认。
+3. 把鼠标移到屏幕顶端的小岛即可展开。也可以从菜单栏的胶囊图标进入设置。
 
-1. 把「Daozai」拖进「Applications（应用程序）」文件夹。
-2. 双击打开，系统提示「无法验证开发者」或「Apple 无法检查是否包含恶意软件」时，点「完成」。
-3. 打开「系统设置 → 隐私与安全性」，拉到最下面，在「已阻止打开 Daozai」旁边点「仍要打开」，输入登录密码。
-4. 之后就能正常打开了。
-
-也可以在「终端」里运行这一行，效果一样：
-    xattr -dr com.apple.quarantine /Applications/Daozai.app
-
-岛仔只支持 macOS 14 及以上。
+支持搭载 Apple 芯片、运行 macOS 14 或更新版本的 Mac。
 EOF
 hdiutil create -volname "岛仔 ${VERSION}" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "$OUT/${BASE}.dmg" >/dev/null
 if [[ $SIGNED_WITH_CERT == 1 ]]; then
@@ -101,11 +95,11 @@ cat >> "$OUT/notes.md" <<EOF
 
 **下载**：普通安装选 \`${BASE}.dmg\`，打开后把岛仔拖进「应用程序」。\`.zip\` 是给应用内自动更新用的，也可以直接解压使用。
 
-**第一次打开**：岛仔没有经过 Apple 公证，系统会拦一下。点「完成」后到「系统设置 → 隐私与安全性」最下面点「仍要打开」即可；或在终端运行 \`xattr -dr com.apple.quarantine /Applications/Daozai.app\`。
+**第一次打开**：从「应用程序」打开岛仔。若 macOS 拦截，点「完成」，再到「系统设置 → 隐私与安全性」点击「仍要打开」，按系统提示确认。之后即可从「应用程序」直接打开。
 
 **系统要求**：macOS 14 及以上，Apple 芯片（${ARCH}）。
 
-**校验**：\`shasum -a 256 -c SHA256SUMS.txt\`
+**校验文件**：\`SHA256SUMS.txt\`
 EOF
 
 echo ""

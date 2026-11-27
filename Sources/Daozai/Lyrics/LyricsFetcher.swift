@@ -453,6 +453,6 @@ enum HTTP {
 
 enum AppVersion {
     static var short: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.15.0"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.18.0"
     }
 }

@@ -13,12 +13,12 @@ struct CodesPage: View {
             VStack(spacing: 6) {
                 Image(systemName: "key.viewfinder")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(Color.ink.opacity(0.5))
                 Text("还没有收到验证码")
                     .font(.system(size: 13, weight: .semibold))
                 Text(sourceSummary)
                     .font(.system(size: 11))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(Color.ink.opacity(0.5))
                     .multilineTextAlignment(.center)
                     .lineLimit(2)
                 Button("设置邮箱和短信") {
@@ -28,7 +28,7 @@ struct CodesPage: View {
                 .font(.system(size: 11, weight: .semibold))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(Capsule().fill(Color.white.opacity(0.14)))
+                .background(Capsule().fill(Color.ink.opacity(0.14)))
             }
         } else {
             ScrollView(.vertical, showsIndicators: false) {
@@ -40,7 +40,7 @@ struct CodesPage: View {
                     }
                     Text(sourceSummary)
                         .font(.system(size: 9))
-                        .foregroundStyle(.white.opacity(0.35))
+                        .foregroundStyle(Color.ink.opacity(0.35))
                         .padding(.top, 2)
                 }
                 .padding(.vertical, 4)
@@ -79,7 +79,7 @@ struct CodeRow: View {
             HStack(spacing: 10) {
                 Text(entry.code)
                     .font(.system(size: 17, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.white.opacity(fresh ? 1 : 0.45))
+                    .foregroundStyle(Color.ink.opacity(fresh ? 1 : 0.45))
                     .lineLimit(1)
                     .fixedSize()
 
@@ -89,20 +89,20 @@ struct CodeRow: View {
                         .lineLimit(1)
                     Text("\(entry.sourceLabel) · \(Self.relative(entry.date, now: now))")
                         .font(.system(size: 10))
-                        .foregroundStyle(.white.opacity(0.45))
+                        .foregroundStyle(Color.ink.opacity(0.45))
                         .lineLimit(1)
                 }
-                .foregroundStyle(.white.opacity(fresh ? 0.85 : 0.45))
+                .foregroundStyle(Color.ink.opacity(fresh ? 0.85 : 0.45))
 
                 Spacer(minLength: 0)
 
                 Image(systemName: copied ? "checkmark" : "doc.on.doc")
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(copied ? Color.green : Color.white.opacity(0.6))
+                    .foregroundStyle(copied ? Color.green : Color.ink.opacity(0.6))
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 9).fill(Color.white.opacity(fresh ? 0.09 : 0.04)))
+            .background(RoundedRectangle(cornerRadius: 9).fill(Color.ink.opacity(fresh ? 0.09 : 0.04)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

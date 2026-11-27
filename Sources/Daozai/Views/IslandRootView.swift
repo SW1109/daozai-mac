@@ -18,12 +18,16 @@ struct IslandRootView: View {
                 hasNotch: model.geometry.hasNotch,
                 isOpen: model.isOpen,
                 hovering: model.hovering,
-                ambientColor: prefs.albumAmbientGlow ? player.ambientColor : nil
+                // 悬浮云本身就是随封面换色的，不受「透出封面主色」开关影响。
+                ambientColor: (prefs.albumAmbientGlow || prefs.skin == .fluid) ? player.ambientColor : nil,
+                fluidPointer: model.fluidPointer
             )
 
             content(metrics)
                 .frame(width: metrics.bodySize.width, height: metrics.bodySize.height, alignment: .top)
-                .clipShape(IslandShape(flare: 0, flareHeight: 0.5, radius: metrics.radius))
+                // 换皮肤时整体重建一次，所有视图都换上新皮肤的文字颜色。
+                .id(prefs.skin)
+                .clipShape(IslandShape(flare: 0, flareHeight: 0.5, radius: metrics.radius, topLeft: metrics.topLeft, topRight: metrics.topRight))
                 .contentShape(Rectangle())
                 .contextMenu { IslandContextMenu(model: model) }
         }
@@ -33,7 +37,7 @@ struct IslandRootView: View {
         .opacity(model.fullscreenHidden && model.peek == nil ? 0 : 1)
         .animation(model.isOpen ? Layout.openSpring : (model.hovering ? Motion.hover : Layout.closeSpring), value: metrics)
         .animation(.easeInOut(duration: 0.2), value: model.fullscreenHidden)
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, IslandPalette.for(prefs.skin).scheme)
     }
 
     @ViewBuilder
@@ -55,6 +59,9 @@ struct IslandRootView: View {
                 quota: model.quota,
                 focus: model.focus,
                 health: model.health,
+                weather: model.weather,
+                bluetooth: model.bluetooth,
+                battery: model.battery,
                 metrics: metrics
             )
             .transition(AnyTransition.opacity.animation(.easeInOut(duration: 0.15)))

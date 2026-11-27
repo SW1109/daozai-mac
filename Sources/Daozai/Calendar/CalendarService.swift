@@ -388,6 +388,15 @@ final class CalendarService: ObservableObject {
         reload()
     }
 
+    /// 日历里是不是已经有这个日程（同名、开始时间相差不到一分钟）。邮件里的会议邀请用它判断要不要显示「加入日程」。
+    func contains(title: String, start: Date) -> Bool {
+        guard access == .granted else { return false }
+        let predicate = store.predicateForEvents(withStart: start.addingTimeInterval(-60), end: start.addingTimeInterval(60), calendars: nil)
+        return store.events(matching: predicate).contains { event in
+            event.title == title && abs(event.startDate.timeIntervalSince(start)) < 60
+        }
+    }
+
     func delete(_ id: String) throws {
         guard let event = store.event(withIdentifier: id) else { return }
         do {

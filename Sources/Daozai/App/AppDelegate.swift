@@ -21,7 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let model = IslandModel()
         self.model = model
         model.start()
-        mailReader = MailReaderWindow(mail: model.mail, codes: model.codes)
+        mailReader = MailReaderWindow(mail: model.mail, codes: model.codes, calendar: model.calendar)
         let controller = IslandWindowController(model: model)
         controller.start()
         island = controller
