@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>zh_CN</string>
+	<key>CFBundleExecutable</key>
+	<string>Daozai</string>
+	<key>CFBundleIdentifier</key>
+	<string>io.github.daozai.mac</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Daozai</string>
+	<key>CFBundleDisplayName</key>
+	<string>岛仔</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.15.0</string>
+	<key>CFBundleVersion</key>
+	<string>16</string>
+	<key>DaozaiUpdateRepo</key>
+	<string></string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>岛仔会在小岛上显示今明两天的日程，并在日程开始前提醒你。日程只在本机读取。</string>
+	<key>NSCalendarsUsageDescription</key>
+	<string>岛仔会在小岛上显示今明两天的日程，并在日程开始前提醒你。日程只在本机读取。</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>岛仔会显示已连接的蓝牙耳机、键盘、鼠标的电量，并在连接、断开或电量低时提示。</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>岛仔需要读取「音乐」和 Spotify 的播放信息，并在小岛上控制播放、暂停和切歌。</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>MIT License · 基于岛仔（小唐的Token and Daozai contributors）</string>
+</dict>
+</plist>

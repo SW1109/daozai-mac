@@ -1,0 +1,27 @@
+import AppKit
+import SwiftUI
+
+/// 小岛的右键菜单：打开设置（总设置 / 当前这一页的设置）、保持展开、退出。
+enum IslandMenu {
+    static func openSettings(for page: IslandPage?) {
+        let tab = page.map { SettingsNavigation.Tab.forPage($0) } ?? .general
+        NotificationCenter.default.post(name: .daozaiOpenSettings, object: tab.rawValue)
+    }
+}
+
+struct IslandContextMenu: View {
+    @ObservedObject var model: IslandModel
+
+    var body: some View {
+        Button("岛仔设置…") { IslandMenu.openSettings(for: nil) }
+        if model.isOpen {
+            let tab = SettingsNavigation.Tab.forPage(model.page)
+            if tab != .general {
+                Button("「\(tab.title)」设置…") { IslandMenu.openSettings(for: model.page) }
+            }
+            Button(model.isPinnedOpen ? "取消保持展开" : "保持展开") { model.togglePinnedOpen() }
+        }
+        Divider()
+        Button("退出岛仔") { NSApp.terminate(nil) }
+    }
+}

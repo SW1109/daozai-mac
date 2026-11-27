@@ -1,0 +1,22 @@
+[package]
+name = "daozai-core"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "岛仔 macOS 版的跨平台逻辑核心（复用自岛仔 Windows 版）"
+publish = false
+
+[lib]
+name = "daozai_core"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+regex = "1"
+# 关掉默认特性：不需要时区数据库，也避免静态库额外依赖 CoreFoundation。
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+strip = true

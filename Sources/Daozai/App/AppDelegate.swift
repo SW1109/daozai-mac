@@ -1,0 +1,163 @@
+import AppKit
+import Combine
+import SwiftUI
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+    // 在启动回调里创建，避免 NSObject 初始化器与主线程隔离之间的冲突。
+    private var model: IslandModel!
+    private var island: IslandWindowController?
+    private var statusItem: NSStatusItem?
+    private var settingsWindow: NSWindow?
+    private var mailReader: MailReaderWindow?
+    private var settingsAppearanceObserver: AnyCancellable?
+    private let settingsNavigation = SettingsNavigation()
+    private var mailForm: MailAccountForm?
+    private var openSettingsObserver: NSObjectProtocol?
+    private var anotherLaunchObserver: NSObjectProtocol?
+    private var signalSources: [DispatchSourceSignal] = []
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let model = IslandModel()
+        self.model = model
+        model.start()
+        mailReader = MailReaderWindow(mail: model.mail, codes: model.codes)
+        let controller = IslandWindowController(model: model)
+        controller.start()
+        island = controller
+        installStatusItem()
+        installSignalHandlers()
+
+        // 又启动了一个岛仔：它会自己退出，这里提示一下。
+        anotherLaunchObserver = DistributedNotificationCenter.default().addObserver(
+            forName: SingleInstance.anotherLaunch, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.model.announceRunning() }
+        }
+
+        // 小岛里的「设置邮箱和短信」等按钮。
+        openSettingsObserver = NotificationCenter.default.addObserver(forName: .daozaiOpenSettings, object: nil, queue: .main) { [weak self] note in
+            let tab = (note.object as? String).flatMap(SettingsNavigation.Tab.init(rawValue:))
+            MainActor.assumeIsolated {
+                if let tab { self?.settingsNavigation.tab = tab }
+                self?.model.setOpen(false)
+                self?.openSettings()
+            }
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        island?.stop()
+        model?.stop()
+        if let anotherLaunchObserver {
+            DistributedNotificationCenter.default().removeObserver(anotherLaunchObserver)
+        }
+    }
+
+    /// 在「访达」里再次双击已经在运行的岛仔。
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        model?.announceRunning()
+        return false
+    }
+
+    /// Ctrl+C（make run）和 kill / make install 发来的结束信号：走正常退出流程，
+    /// 这样读取播放信息的 perl 子进程、邮箱连接都会被关掉，不会留下孤儿进程。
+    private func installSignalHandlers() {
+        for number in [SIGINT, SIGTERM, SIGHUP] {
+            signal(number, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: number, queue: .main)
+            source.setEventHandler {
+                MainActor.assumeIsolated { NSApp.terminate(nil) }
+            }
+            source.resume()
+            signalSources.append(source)
+        }
+    }
+
+    // MARK: - 菜单栏图标
+
+    private func installStatusItem() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        if let button = item.button {
+            let image = NSImage(systemSymbolName: "capsule.fill", accessibilityDescription: "岛仔")
+            image?.isTemplate = true
+            button.image = image
+            button.toolTip = "岛仔"
+        }
+
+        let menu = NSMenu()
+        menu.addItem(menuItem("展开 / 收起小岛", #selector(toggleIsland)))
+        menu.addItem(menuItem("收起时显示两侧翅膀", #selector(toggleCollapsedWings)))
+        menu.addItem(menuItem("设置…", #selector(openSettings), key: ","))
+        menu.addItem(.separator())
+        menu.addItem(menuItem("退出岛仔", #selector(quit), key: "q"))
+        item.menu = menu
+        statusItem = item
+    }
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        if menuItem.action == #selector(toggleCollapsedWings) {
+            menuItem.state = model.prefs.showCollapsedWings ? .on : .off
+        }
+        return true
+    }
+
+    private func menuItem(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.target = self
+        return item
+    }
+
+    @objc private func toggleIsland() {
+        model.setOpen(!model.isOpen)
+    }
+
+    @objc private func toggleCollapsedWings() {
+        model.prefs.showCollapsedWings.toggle()
+    }
+
+    @objc private func openSettings() {
+        if settingsWindow == nil {
+            let form = MailAccountForm(mail: model.mail)
+            mailForm = form
+            let host = NSHostingController(rootView: SettingsView(
+                navigation: settingsNavigation,
+                model: model,
+                loginItem: LoginItemState(),
+                mailForm: form,
+                citySearch: WeatherCitySearch(),
+                qweatherForm: QWeatherForm(),
+                quotaForm: QuotaAddForm(service: model.quota),
+                quotaScan: QuotaScanState(),
+                quotaEdit: QuotaEditState(),
+                screenList: ScreenListState(),
+                todoEditor: TodoEditor(store: model.todos)
+            ))
+            // 窗口大小由窗口决定，SwiftUI 只提供最小尺寸。
+            host.sizingOptions = [.minSize]
+            let window = NSWindow(contentViewController: host)
+            window.title = "岛仔设置"
+            // 侧栏一直铺到窗口顶部，红绿灯浮在侧栏上（和「系统设置」一样）。
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.isReleasedWhenClosed = false
+            window.setContentSize(NSSize(width: 780, height: 600))
+            window.contentMinSize = NSSize(width: 680, height: 500)
+            window.setFrameAutosaveName("DaozaiSettings")
+            if window.frame.origin == .zero { window.center() }
+            window.appearance = model.prefs.settingsAppearance.appearance
+            settingsAppearanceObserver = model.prefs.$settingsAppearance
+                .removeDuplicates()
+                .receive(on: RunLoop.main)
+                .sink { [weak window] value in window?.appearance = value.appearance }
+            settingsWindow = window
+        }
+        NSApp.activate()
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc private func quit() {
+        NSApp.terminate(nil)
+    }
+}

@@ -1,0 +1,11 @@
+.DS_Store
+.build/
+.daozai-backup-*/
+daozai_*.zip
+*.p12
+.swiftpm/
+build/
+core/target/
+*.xcuserstate
+xcuserdata/
+DerivedData/

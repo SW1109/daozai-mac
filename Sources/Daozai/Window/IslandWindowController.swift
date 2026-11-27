@@ -1,0 +1,399 @@
+import AppKit
+import Combine
+import SwiftUI
+
+/// 摆放面板、跟踪指针、切换点击穿透。
+///
+/// 岛仔 Windows 版用窗口区域裁剪实现不规则命中；macOS 上改为：
+/// 指针在岛体范围内时 `ignoresMouseEvents = false`，离开后恢复穿透。
+@MainActor
+final class IslandWindowController {
+    private let model: IslandModel
+    private let panel: IslandPanel
+    private var monitors: [Any] = []
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private var cancellables = Set<AnyCancellable>()
+    private var fallbackTimer: Timer?
+    private var fullscreenTimer: Timer?
+    private var scrollAccumulatorX: CGFloat = 0
+    private var scrollAccumulatorY: CGFloat = 0
+    private var lastWheelPageSwitch = Date.distantPast
+    private var oledTimer: Timer?
+    /// OLED 像素偏移走到第几步（对应岛仔 oled_shift.rs：0 → 3 → -3 → 0，每步 1 像素、45 秒）。
+    private var oledStep = 0
+
+    init(model: IslandModel) {
+        self.model = model
+        panel = IslandPanel(contentRect: CGRect(origin: .zero, size: Layout.canvas))
+        let root = IslandRootView(model: model, player: model.nowPlaying, prefs: model.prefs, lyrics: model.lyrics, unread: model.unread)
+        let host = FirstMouseHostingView(rootView: root)
+        // 窗口尺寸固定，不随 SwiftUI 内容变化。
+        host.sizingOptions = []
+        host.frame = CGRect(origin: .zero, size: Layout.canvas)
+        host.autoresizingMask = [.width, .height]
+        // 拖放交给外层容器处理（见 IslandContainerView）。
+        host.unregisterDraggedTypes()
+        let container = IslandContainerView(frame: CGRect(origin: .zero, size: Layout.canvas))
+        container.model = model
+        container.addSubview(host)
+        panel.contentView = container
+    }
+
+    func start() {
+        reposition()
+        applyCaptureSetting(model.prefs.hideFromCapture)
+        panel.orderFrontRegardless()
+        installMonitors()
+        installObservers()
+
+        // 兜底：偶尔漏掉鼠标事件（切换桌面、睡眠唤醒）时也能恢复正确的穿透状态。
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.trackPointer() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        fallbackTimer = timer
+
+        // 全屏状态每秒查一次；切换应用、切换桌面时额外立即查。
+        let fullscreen = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkFullscreen() }
+        }
+        fullscreen.tolerance = 0.3
+        RunLoop.main.add(fullscreen, forMode: .common)
+        fullscreenTimer = fullscreen
+        checkFullscreen()
+
+        let oled = Timer(timeInterval: 45, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.oledTick() }
+        }
+        oled.tolerance = 5
+        RunLoop.main.add(oled, forMode: .common)
+        oledTimer = oled
+    }
+
+    /// 0 → 1 → 2 → 3 → 2 → … → -3 → … → 0，一个来回 12 步。
+    static func oledOffset(_ step: Int) -> Int {
+        let max = 3
+        let phase = ((step % (max * 4)) + max * 4) % (max * 4)
+        if phase <= max { return phase }
+        if phase <= max * 3 { return max * 2 - phase }
+        return phase - max * 4
+    }
+
+    private func oledTick() {
+        // 展开、有提示、鼠标在岛上时不动，回到收起静止再继续。
+        guard model.prefs.oledShift, !model.geometry.hasNotch, !model.isOpen, model.peek == nil, panel.ignoresMouseEvents else { return }
+        oledStep += 1
+        placePanel()
+    }
+
+    func stop() {
+        oledTimer?.invalidate()
+        oledTimer = nil
+        monitors.forEach { NSEvent.removeMonitor($0) }
+        monitors.removeAll()
+        observers.forEach { center, token in center.removeObserver(token) }
+        observers.removeAll()
+        cancellables.removeAll()
+        fallbackTimer?.invalidate()
+        fallbackTimer = nil
+        fullscreenTimer?.invalidate()
+        fullscreenTimer = nil
+    }
+
+    // MARK: - 全屏
+
+    private func checkFullscreen() {
+        guard let screen = ScreenLocator.screen(
+            for: model.prefs.displayMode,
+            preferredID: model.prefs.preferredScreenID,
+            preferredName: model.prefs.preferredScreenName
+        ) else { return }
+        model.updateFullscreen(FullscreenDetector.isFrontmostFullscreen(on: screen))
+    }
+
+    // MARK: - 摆放
+
+    private func reposition() {
+        model.refreshGeometry()
+        placePanel()
+    }
+
+    private func placePanel() {
+        let geometry = model.geometry
+        let size = Layout.canvas
+        // 有刘海时永远对准刘海；外接屏的胶囊可以放到顶部偏左，避开右边的状态栏图标。
+        var centerX = geometry.screenFrame.midX
+        if !geometry.hasNotch && model.prefs.pillHorizontalPosition == .left {
+            centerX = geometry.screenFrame.minX + max(260, geometry.screenFrame.width * 0.24)
+        }
+        // OLED 像素偏移：只用于外接屏的胶囊（刘海处挪动会和刘海错开），只左右挪。
+        if !geometry.hasNotch && model.prefs.oledShift {
+            centerX += CGFloat(Self.oledOffset(oledStep))
+        }
+        let frame = CGRect(
+            x: (centerX - size.width / 2).rounded(),
+            y: geometry.screenFrame.maxY - size.height,
+            width: size.width,
+            height: size.height
+        )
+        if panel.frame != frame {
+            panel.setFrame(frame, display: true)
+        }
+        trackPointer()
+    }
+
+    private func applyCaptureSetting(_ hide: Bool) {
+        panel.sharingType = hide ? .none : .readOnly
+    }
+
+    // MARK: - 指针
+
+    private func installMonitors() {
+        let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .rightMouseDragged]
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: moves, handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.trackPointer() }
+        }) {
+            monitors.append(monitor)
+        }
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: moves, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.trackPointer() }
+            return event
+        }) {
+            monitors.append(monitor)
+        }
+        // 全局点击只会收到其他应用里的点击：展开时点别处就收起。
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown], handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.clickedElsewhere() }
+        }) {
+            monitors.append(monitor)
+        }
+        // 展开时响应滚轮翻页（水平全岛响应；垂直只在顶栏和底部切页栏响应，不抢占列表滚动）。
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] event in
+            let snapshot = ScrollSnapshot(event: event)
+            let consumed = MainActor.assumeIsolated {
+                self?.handleScrollWheel(snapshot) ?? false
+            }
+            return consumed ? nil : event
+        }) {
+            monitors.append(monitor)
+        }
+        // 按 Esc 收起展开中的小岛（含钉住状态）。
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
+            let windowNumber = event.windowNumber
+            let keyCode = event.keyCode
+            let consumed = MainActor.assumeIsolated {
+                // 正在输入时 Esc 交给输入框（取消编辑），不收起小岛。
+                guard let self, self.model.isOpen, !self.model.isEditing, windowNumber == self.panel.windowNumber, keyCode == 53 else {
+                    return false
+                }
+                self.model.setOpen(false)
+                return true
+            }
+            return consumed ? nil : event
+        }) {
+            monitors.append(monitor)
+        }
+    }
+
+    private func installObservers() {
+        let app = NotificationCenter.default
+        observers.append((app, app.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reposition() }
+        }))
+
+        let workspace = NSWorkspace.shared.notificationCenter
+        observers.append((workspace, workspace.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.panel.orderFrontRegardless()
+                self?.trackPointer()
+                self?.checkFullscreen()
+            }
+            // 切换到全屏桌面有一段动画，结束后再确认一次。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                MainActor.assumeIsolated { self?.checkFullscreen() }
+            }
+        }))
+        observers.append((workspace, workspace.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkFullscreen() }
+        }))
+        observers.append((workspace, workspace.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reposition() }
+        }))
+
+        // @Published 在赋值前发出，推迟到下一轮再读新值。
+        model.$geometry
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.placePanel() }
+            .store(in: &cancellables)
+
+        // 外接屏胶囊换位置、开关像素偏移后重新摆放。
+        model.prefs.$pillHorizontalPosition
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.placePanel() }
+            .store(in: &cancellables)
+        model.prefs.$oledShift
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] on in
+                if !on { self?.oledStep = 0 }
+                self?.placePanel()
+            }
+            .store(in: &cancellables)
+
+        // 岛体大小变化（开合、提示、收起歌词行出现或消失）后，重新判断指针是否在岛上。
+        Publishers.Merge4(
+            model.$isOpen.map { _ in () },
+            model.$peek.map { _ in () },
+            model.lyrics.$collapsedLine.map { $0 != nil }.removeDuplicates().map { _ in () },
+            model.$fullscreenHidden.removeDuplicates().map { _ in () }
+        )
+        .receive(on: RunLoop.main)
+        .sink { [weak self] _ in self?.trackPointer() }
+        .store(in: &cancellables)
+
+        // 不同页面的高度不同，切页后岛体会伸缩。
+        model.$page
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.trackPointer() }
+            .store(in: &cancellables)
+
+        // 未读或收起翅膀条件变化时翅膀会伸缩，也要重新判断指针区域。
+        Publishers.MergeMany([
+            model.unread.$items.map { $0.isEmpty }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$showCollapsedWings.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$showMusicWings.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$showUnreadWings.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$collapsedAccessory.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$wingDirection.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$collapsedLyricsPlacement.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$islandScale.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.performance.$latest.map { $0 != nil }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.quota.$snapshots.map { $0.isEmpty }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+        ])
+        .receive(on: RunLoop.main)
+        .sink { [weak self] _ in self?.trackPointer() }
+        .store(in: &cancellables)
+
+        model.prefs.$hideFromCapture
+            .receive(on: RunLoop.main)
+            .sink { [weak self] hide in self?.applyCaptureSetting(hide) }
+            .store(in: &cancellables)
+    }
+
+    private var lastMouse = CGPoint(x: -1, y: -1)
+
+    private func trackPointer() {
+        let mouse = NSEvent.mouseLocation
+        let moved = mouse != lastMouse
+        lastMouse = mouse
+        let frame = panel.frame
+        // 点开后指针进了展开的岛，点开前收起的那块就不再算在岛上。
+        if model.hasTapAnchor && model.isOpen && model.hitRect(canvas: frame, includeAnchor: false).contains(mouse) {
+            model.clearTapAnchor()
+        }
+        let inside = model.hitRect(canvas: frame).contains(mouse)
+        // 岛在静止的指针下面缩小时，先别让鼠标穿透（否则正在点的按钮会突然点到下面的应用）。
+        if panel.ignoresMouseEvents == inside && (inside || moved || !model.isOpen) {
+            panel.ignoresMouseEvents = !inside
+        }
+        model.pointer(inside: inside, overNotch: inside && model.hoverOpenRect(canvas: frame).contains(mouse), moved: moved)
+    }
+
+    private func clickedElsewhere() {
+        guard model.isOpen, !model.staysOpen, !IslandModel.menuOpen else { return }
+        if !model.hitRect(canvas: panel.frame).contains(NSEvent.mouseLocation) {
+            model.setOpen(false)
+        }
+    }
+
+    private func handleScrollWheel(_ event: ScrollSnapshot) -> Bool {
+        guard model.isOpen, event.windowNumber == panel.windowNumber else { return false }
+        if event.isMomentum || event.ended {
+            scrollAccumulatorX = 0
+            scrollAccumulatorY = 0
+            return false
+        }
+
+        let m = model.metrics
+        let point = event.locationInWindow
+        let halfW = m.bodySize.width / 2
+        let topY = Layout.canvas.height
+        let bottomY = topY - m.bodySize.height
+        guard abs(point.x - (Layout.canvas.width / 2 + m.centerOffsetX)) <= halfW,
+              point.y >= bottomY, point.y <= topY else { return false }
+
+        let dx = event.deltaX
+        let dy = event.deltaY
+        let now = Date()
+
+        // 水平滚动：整个展开岛体均可触发左右切页。
+        if abs(dx) > abs(dy) {
+            guard now.timeIntervalSince(lastWheelPageSwitch) >= 0.28 else { return true }
+            let threshold: CGFloat = event.precise ? 28 : 1
+            scrollAccumulatorX += dx
+            if abs(scrollAccumulatorX) >= threshold {
+                let delta = scrollAccumulatorX < 0 ? 1 : -1
+                scrollAccumulatorX = 0
+                scrollAccumulatorY = 0
+                lastWheelPageSwitch = now
+                model.stepPage(by: delta)
+            }
+            return true
+        }
+
+        // 垂直滚动：只在顶部栏与底部页面切换条区域触发切页，避免影响中间内容区列表滚动。
+        let inHeader = point.y >= topY - m.band - 4
+        let inPageBar = point.y <= bottomY + Layout.pageBarHeight + Layout.pageBarBottom + 6
+        guard inHeader || inPageBar else {
+            scrollAccumulatorY = 0
+            return false
+        }
+        guard now.timeIntervalSince(lastWheelPageSwitch) >= 0.28 else { return true }
+        let normalizedY = event.inverted ? -dy : dy
+        let threshold: CGFloat = event.precise ? 24 : 1
+        scrollAccumulatorY += normalizedY
+        if abs(scrollAccumulatorY) >= threshold {
+            let delta = scrollAccumulatorY < 0 ? 1 : -1
+            scrollAccumulatorX = 0
+            scrollAccumulatorY = 0
+            lastWheelPageSwitch = now
+            model.stepPage(by: delta)
+        }
+        return true
+    }
+}
+
+private struct ScrollSnapshot: Sendable {
+    var windowNumber: Int
+    var locationInWindow: CGPoint
+    var deltaX: CGFloat
+    var deltaY: CGFloat
+    var precise: Bool
+    var inverted: Bool
+    var isMomentum: Bool
+    var ended: Bool
+
+    init(event: NSEvent) {
+        windowNumber = event.windowNumber
+        locationInWindow = event.locationInWindow
+        deltaX = event.scrollingDeltaX
+        deltaY = event.scrollingDeltaY
+        precise = event.hasPreciseScrollingDeltas
+        inverted = event.isDirectionInvertedFromDevice
+        isMomentum = !event.momentumPhase.isEmpty
+        ended = event.phase.contains(.ended) || event.phase.contains(.cancelled)
+    }
+}

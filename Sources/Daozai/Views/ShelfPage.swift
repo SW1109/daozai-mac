@@ -1,0 +1,407 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// 展开后的「置物」页：上面切换「置物架 / 剪贴板」，下面是文件一排或最近复制的文字。
+struct ShelfPage: View {
+    @ObservedObject var shelf: ShelfStore
+    @ObservedObject var clipboard: ClipboardHistory
+    @ObservedObject var model: IslandModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                tabs
+                if let notice = model.shelfNotice {
+                    Text(notice)
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                        .transition(.opacity)
+                }
+                Spacer()
+                if shelf.tab == .files {
+                    if !shelf.items.isEmpty {
+                        clearButton(confirming: shelf.confirmingClear, help: "清空置物架（文件本身不动）") {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { shelf.clearTapped() }
+                        }
+                    }
+                    smallButton("添加", symbol: "plus") { shelf.chooseFiles() }
+                        .help("从电脑选择文件")
+                } else if clipboard.enabled && clipboard.list.items.contains(where: { !$0.pinned }) {
+                    clearButton(confirming: clipboard.confirmingClear, help: "清空未固定的记录") {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { clipboard.clearTapped() }
+                    }
+                }
+            }
+            ZStack {
+                if shelf.tab == .files {
+                    ShelfFiles(shelf: shelf)
+                        .transition(.opacity.combined(with: .offset(x: -14)))
+                } else {
+                    ClipboardList(clipboard: clipboard)
+                        .transition(.opacity.combined(with: .offset(x: 14)))
+                }
+                if model.isDraggingFiles {
+                    DropOverlay()
+                        .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                }
+            }
+            .animation(Motion.page, value: shelf.tab)
+            .animation(.spring(response: 0.3, dampingFraction: 0.85), value: model.isDraggingFiles)
+        }
+    }
+
+    private var tabs: some View {
+        HStack(spacing: 0) {
+            tab(.files, "置物架")
+            tab(.clipboard, "剪贴板")
+        }
+        .padding(2)
+        .background(Capsule().fill(Color.white.opacity(0.08)))
+    }
+
+    private func tab(_ value: ShelfStore.Tab, _ title: String) -> some View {
+        let selected = shelf.tab == value
+        return Button {
+            withAnimation(Motion.page) { shelf.tab = value }
+        } label: {
+            Text(title)
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundStyle(selected ? Color.white : Color.white.opacity(0.5))
+                .padding(.horizontal, 10)
+                .frame(height: 19)
+                .background(Capsule().fill(selected ? Color.white.opacity(0.22) : Color.clear))
+        }
+        .buttonStyle(PressScaleStyle())
+    }
+
+    private func smallButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.75))
+                .padding(.horizontal, 9)
+                .frame(height: 20)
+                .background(Capsule().fill(Color.white.opacity(0.1)))
+        }
+        .buttonStyle(PressScaleStyle())
+    }
+
+    private func clearButton(confirming: Bool, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(confirming ? "再点一次" : "清空")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.white.opacity(confirming ? 1 : 0.75))
+                .padding(.horizontal, 9)
+                .frame(height: 20)
+                .background(Capsule().fill(confirming ? Color(red: 0.6, green: 0.14, blue: 0.18) : Color.white.opacity(0.1)))
+                .animation(.easeOut(duration: 0.15), value: confirming)
+        }
+        .buttonStyle(PressScaleStyle())
+        .help(help)
+    }
+}
+
+// MARK: - 文件
+
+struct ShelfFiles: View {
+    @ObservedObject var shelf: ShelfStore
+
+    var body: some View {
+        if shelf.items.isEmpty {
+            VStack(spacing: 5) {
+                Image(systemName: "tray.and.arrow.down")
+                    .font(.system(size: 24, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.6))
+                Text("把文件拖到这儿")
+                    .font(.system(size: 12, weight: .semibold))
+                Text("只记位置，不复制文件 · 点一下打开，拖出去可以放到别的应用")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.2), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+            )
+        } else {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(shelf.items, id: \.self) { url in
+                        ShelfTile(url: url, shelf: shelf, fresh: shelf.recent.contains(url))
+                            .transition(.asymmetric(
+                                insertion: AnyTransition.opacity.combined(with: .offset(x: 30)).combined(with: .scale(scale: 0.8)),
+                                removal: AnyTransition.opacity.combined(with: .scale(scale: 0.6))
+                            ))
+                    }
+                }
+                .padding(.horizontal, 4)
+                .animation(.spring(response: 0.4, dampingFraction: 0.78), value: shelf.items)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.05)))
+            // 打开页面时重新看一下文件还在不在（只在这时读文件信息，不在每次重绘时读）。
+            .onAppear { shelf.refreshInfo() }
+        }
+    }
+}
+
+struct ShelfTile: View {
+    let url: URL
+    @ObservedObject var shelf: ShelfStore
+    let fresh: Bool
+
+    var body: some View {
+        let info = shelf.info(url)
+        let exists = info.exists
+        ZStack(alignment: .topTrailing) {
+            Button {
+                if exists { shelf.open(url) }
+            } label: {
+                VStack(spacing: 3) {
+                    Image(nsImage: shelf.icon(url))
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: 38, height: 38)
+                        .opacity(exists ? 1 : 0.35)
+                        .shadow(color: .black.opacity(0.35), radius: 3, y: 2)
+                    Text(url.lastPathComponent)
+                        .font(.system(size: 10, weight: .semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: 62)
+                    Text(info.detail)
+                        .font(.system(size: 8.5))
+                        .foregroundStyle(exists ? Color.white.opacity(0.45) : Color.orange)
+                        .lineLimit(1)
+                }
+                .frame(width: 66, height: 82)
+                .background(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.white.opacity(shelf.hovered == url ? 0.09 : 0))
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressScaleStyle())
+            .help(exists ? "\(url.path)\n点按打开，拖出去放到别的应用" : "文件已移动或删除，可以从置物架移除")
+            .onHover { inside in
+                withAnimation(.easeOut(duration: 0.12)) {
+                    if inside { shelf.hovered = url } else if shelf.hovered == url { shelf.hovered = nil }
+                }
+            }
+            .onDrag {
+                NSItemProvider(object: url as NSURL)
+            }
+            .contextMenu {
+                Button("打开") { shelf.open(url) }.disabled(!exists)
+                Button("在访达中显示") { shelf.reveal(url) }.disabled(!exists)
+                Button("复制完整路径") { shelf.copyPath(url) }
+                Divider()
+                Button("从置物架移除") {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { shelf.remove(url) }
+                }
+            }
+
+            Button {
+                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { shelf.remove(url) }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 7, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .frame(width: 15, height: 15)
+                    .background(Circle().fill(Color(red: 0.25, green: 0.18, blue: 0.2)))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(PressScaleStyle())
+            .padding(4)
+            .help("从置物架移除，保留原文件")
+        }
+        .scaleEffect(fresh ? 1.06 : 1)
+        .animation(.spring(response: 0.4, dampingFraction: 0.55), value: fresh)
+    }
+}
+
+/// 拖文件进来时的遮罩：虚线框轻轻呼吸，托盘上下轻跳。用循环动画而不是逐帧重绘，拖动时不占主线程。
+struct DropOverlay: View {
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.black.opacity(0.55))
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.9), style: StrokeStyle(lineWidth: 1.4, dash: [6, 5]))
+                .phaseAnimator([false, true]) { content, bright in
+                    content.opacity(Motion.reduced ? 1 : (bright ? 1 : 0.45))
+                } animation: { _ in .easeInOut(duration: 0.7) }
+            VStack(spacing: 6) {
+                Image(systemName: "tray.and.arrow.down.fill")
+                    .font(.system(size: 26, weight: .semibold))
+                    .phaseAnimator([false, true]) { content, up in
+                        content.offset(y: Motion.reduced ? 0 : (up ? -3 : 0))
+                    } animation: { _ in .easeInOut(duration: 0.45) }
+                Text("松手放进置物架")
+                    .font(.system(size: 12, weight: .semibold))
+            }
+            .foregroundStyle(.white)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+// MARK: - 剪贴板
+
+struct ClipboardList: View {
+    @ObservedObject var clipboard: ClipboardHistory
+
+    var body: some View {
+        if !clipboard.enabled {
+            VStack(spacing: 6) {
+                Text("剪贴板记录已关闭")
+                    .font(.system(size: 12, weight: .semibold))
+                Text("开启后，最近复制的文字会出现在这里")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.45))
+                Button {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { clipboard.enabled = true }
+                } label: {
+                    Text("开启")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 14)
+                        .frame(height: 22)
+                        .background(Capsule().fill(Color.white.opacity(0.14)))
+                }
+                .buttonStyle(PressScaleStyle())
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(dashed)
+        } else if clipboard.list.items.isEmpty {
+            VStack(spacing: 5) {
+                Image(systemName: "doc.on.clipboard")
+                    .font(.system(size: 22, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.6))
+                Text("复制的文字会出现在这里")
+                    .font(.system(size: 12, weight: .semibold))
+                Text("只记文字，保存在本机；密码管理器标记为敏感的内容不记录")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.white.opacity(0.45))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(dashed)
+        } else {
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 1) {
+                    ForEach(clipboard.list.items) { clip in
+                        ClipRow(clip: clip, clipboard: clipboard, flashing: clipboard.flashID == clip.id)
+                            .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+                }
+                .padding(5)
+                .animation(.spring(response: 0.35, dampingFraction: 0.82), value: clipboard.list)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white.opacity(0.05)))
+            .overlay(alignment: .bottom) {
+                if let notice = clipboard.notice {
+                    Text(notice)
+                        .font(.system(size: 10, weight: .semibold))
+                        .padding(.horizontal, 10)
+                        .frame(height: 20)
+                        .background(Capsule().fill(Color.black.opacity(0.7)))
+                        .padding(.bottom, 4)
+                        .transition(.opacity)
+                }
+            }
+        }
+    }
+
+    private var dashed: some View {
+        RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(Color.white.opacity(0.2), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+    }
+}
+
+struct ClipRow: View {
+    let clip: Clip
+    @ObservedObject var clipboard: ClipboardHistory
+    let flashing: Bool
+
+    private static let blue = Color(red: 0.35, green: 0.62, blue: 1)
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Button {
+                clipboard.copy(clip)
+            } label: {
+                HStack(spacing: 7) {
+                    if clip.pinned {
+                        Image(systemName: "pin.fill")
+                            .font(.system(size: 8, weight: .bold))
+                            .foregroundStyle(Self.blue)
+                            .frame(width: 10)
+                    } else {
+                        Circle().fill(Color.white.opacity(0.35)).frame(width: 4, height: 4).frame(width: 10)
+                    }
+                    Text(ClipList.preview(clip.text))
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.white.opacity(0.9))
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    if flashing {
+                        Label("已复制", systemImage: "checkmark")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(.green)
+                            .transition(.opacity.combined(with: .scale(scale: 0.7)))
+                    } else {
+                        Text(clip.at)
+                            .font(.system(size: 9.5))
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.35))
+                    }
+                }
+                .padding(.horizontal, 6)
+                .frame(height: 22)
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(flashing ? Color.green.opacity(0.14) : Color.clear)
+                )
+                .background(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.white.opacity(clipboard.hoveredID == clip.id ? 0.07 : 0))
+                )
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(String(clip.text.prefix(400)) + (clip.text.count > 400 ? "…" : "") + "\n点按复制")
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: flashing)
+            .onHover { inside in
+                withAnimation(.easeOut(duration: 0.1)) {
+                    if inside { clipboard.hoveredID = clip.id } else if clipboard.hoveredID == clip.id { clipboard.hoveredID = nil }
+                }
+            }
+
+            Button {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { clipboard.togglePin(clip) }
+            } label: {
+                Image(systemName: clip.pinned ? "pin.slash" : "pin")
+                    .font(.system(size: 9, weight: .semibold))
+                    .foregroundStyle(clip.pinned ? Self.blue : Color.white.opacity(0.45))
+                    .frame(width: 18, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressScaleStyle())
+            .help(clip.pinned ? "取消固定" : "固定（清空时保留）")
+            Button {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { clipboard.remove(clip) }
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 8.5, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.35))
+                    .frame(width: 16, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressScaleStyle())
+            .help("删除这条记录")
+        }
+    }
+}

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- 开启加固运行时（公证）后，向「音乐」/ Spotify 发 AppleScript 需要这项授权。 -->
+	<key>com.apple.security.automation.apple-events</key>
+	<true/>
+	<!-- 开启加固运行时后读取系统日历需要这项授权。 -->
+	<key>com.apple.security.personal-information.calendars</key>
+	<true/>
+	<!-- 读取蓝牙设备与电量。 -->
+	<key>com.apple.security.device.bluetooth</key>
+	<true/>
+</dict>
+</plist>
