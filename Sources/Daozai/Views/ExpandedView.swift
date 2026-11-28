@@ -31,7 +31,8 @@ struct ExpandedView: View {
                 notchWidth: metrics.notchWidth,
                 pinned: model.isPinnedOpen,
                 onTogglePin: { model.togglePinnedOpen() },
-                onSettings: { IslandMenu.openSettings(for: model.page) }
+                onSettings: { IslandMenu.openSettings(for: model.page) },
+                onScreenDrag: { model.moveIsland?($0) }
             )
             .frame(height: metrics.band)
             .opacity(model.revealed ? 1 : 0)
@@ -115,6 +116,7 @@ struct HeaderBar: View {
     let pinned: Bool
     let onTogglePin: () -> Void
     let onSettings: () -> Void
+    let onScreenDrag: (Bool) -> Void
 
     var body: some View {
         HStack(spacing: 0) {
@@ -124,6 +126,11 @@ struct HeaderBar: View {
                     .foregroundStyle(Color.ink.opacity(0.85))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
+                    .contentShape(Rectangle())
+                    .gesture(DragGesture(minimumDistance: 6, coordinateSpace: .global)
+                        .onChanged { _ in onScreenDrag(false) }
+                        .onEnded { _ in onScreenDrag(true) })
+                    .help("连接多个显示器时，拖动日期可移动小岛")
                 Button(action: onTogglePin) {
                     Image(systemName: pinned ? "pin.fill" : "pin")
                         .font(.system(size: 10, weight: .semibold))

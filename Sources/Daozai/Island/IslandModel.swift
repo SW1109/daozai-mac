@@ -124,7 +124,10 @@ final class IslandModel: ObservableObject {
     @Published private(set) var isDraggingFiles = false
 
     /// 现在不能自动收起。
-    var staysOpen: Bool { isPinnedOpen || isEditing || isDraggingFiles }
+    var staysOpen: Bool { isPinnedOpen || isEditing || isDraggingFiles || isMovingIsland }
+    private(set) var isMovingIsland = false
+    private var openedByUser = false
+    var moveIsland: ((Bool) -> Void)?
     @Published var page: IslandPage = .music {
         didSet {
             guard page != oldValue else { return }
@@ -139,6 +142,8 @@ final class IslandModel: ObservableObject {
     @Published private(set) var frontmostFullscreen = false
     /// 因为全屏而隐藏小岛。隐藏时只有带动作的提示（验证码、日程）会出现。
     @Published private(set) var fullscreenHidden = false
+    @Published private(set) var windowOverlapsIsland = false
+    var showsAvoidanceHandle: Bool { windowOverlapsIsland && !isOpen && peek == nil && !fullscreenHidden }
     /// 指针停在收起的小岛上、还没展开：岛体轻微鼓起，提示「马上展开」。
     @Published private(set) var hovering = false
     /// 展开后内容依次浮现的开关（展开时先置 false，下一帧再动画到 true）。
@@ -373,6 +378,29 @@ final class IslandModel: ObservableObject {
                 peekWork?.cancel()
                 peek = nil
             }
+        }
+    }
+
+    func updateWindowOverlap(_ overlaps: Bool) {
+        let overlaps = overlaps && prefs.avoidOverlappingWindows
+        guard overlaps != windowOverlapsIsland else { return }
+        // 正在点按钮、写内容、拖动或查看钉住的小岛时，等用户做完再自动避让。
+        if overlaps && (staysOpen || Self.menuOpen || (isOpen && (pointerInside || openedByUser))) { return }
+        windowOverlapsIsland = overlaps
+        if overlaps {
+            setOpen(false)
+            if let peek, !peek.important {
+                peekWork?.cancel()
+                self.peek = nil
+            }
+        }
+    }
+
+    func setMovingIsland(_ moving: Bool) {
+        isMovingIsland = moving
+        if moving {
+            leaveWork?.cancel()
+            leaveWork = nil
         }
     }
 
@@ -642,6 +670,12 @@ final class IslandModel: ObservableObject {
     func hitRect(canvas: CGRect, includeAnchor: Bool = true) -> CGRect {
         // 全屏隐藏时整座岛都不接收鼠标，免得挡住全屏应用顶部的工具栏。
         if fullscreenHidden && peek == nil { return .zero }
+        if showsAvoidanceHandle {
+            let offset = geometry.hasNotch ? geometry.notchSize.height : 0
+            let y = dockMirrored ? canvas.minY : canvas.maxY - offset - Layout.avoidanceHandle.height
+            return CGRect(x: canvas.midX - Layout.avoidanceHandle.width / 2, y: y,
+                          width: Layout.avoidanceHandle.width, height: Layout.avoidanceHandle.height)
+        }
         let m = metrics
         let width = m.shapeWidth
         // 底部停靠时岛体贴着画布下边（见 IslandRootView 的 dockMirrored 对齐），其余情况贴着上边。
@@ -685,7 +719,7 @@ final class IslandModel: ObservableObject {
             }
         }
 
-        guard inside, !isOpen, !buttonDown else {
+        guard inside, !isOpen, !buttonDown, !showsAvoidanceHandle else {
             if !overNotch { hoverWork?.cancel(); hoverWork = nil }
             return
         }
@@ -762,7 +796,8 @@ final class IslandModel: ObservableObject {
         if next != hovering { hovering = next }
     }
 
-    func setOpen(_ open: Bool, quick: Bool = false) {
+    func setOpen(_ open: Bool, quick: Bool = false, requested: Bool = false) {
+        if !open || requested { openedByUser = open }
         hoverWork?.cancel()
         leaveWork?.cancel()
         if !open { tapAnchor = nil }
@@ -821,7 +856,15 @@ final class IslandModel: ObservableObject {
     /// 跳转到指定页面（若该页已被隐藏则先切过去；通常用于今日页快捷跳转）。
     func openPage(_ target: IslandPage) {
         page = target
-        setOpen(true)
+        setOpen(true, requested: true)
+    }
+
+    @discardableResult
+    func openPageShortcut(at index: Int) -> Bool {
+        let pages = prefs.enabledPages
+        guard pages.indices.contains(index) else { return false }
+        withAnimation(Motion.page) { openPage(pages[index]) }
+        return true
     }
 
     /// 滚轮或快捷键前后翻页，只在已启用页面内切换。
@@ -840,7 +883,7 @@ final class IslandModel: ObservableObject {
 
     func showPeek(_ next: Peek) {
         guard !isOpen else { return }
-        if fullscreenHidden && !next.important { return }
+        if (fullscreenHidden || showsAvoidanceHandle) && !next.important { return }
         peekWork?.cancel()
         var next = next
         if let current = peek, let key = next.key, current.key == key {

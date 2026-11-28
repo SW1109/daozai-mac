@@ -1,7 +1,7 @@
 import AppKit
 import CoreGraphics
 
-/// 判断前台应用是否在小岛所在的屏幕上全屏（原生全屏、浏览器里的视频全屏、全屏游戏）。
+/// 只读前台窗口的坐标，用于全屏和普通窗口避让。
 ///
 /// 两个依据：
 /// 1. 系统的演示选项 `currentSystemPresentationOptions`：反映当前前台应用的设置，全屏时带 `.fullScreen`；
@@ -11,57 +11,62 @@ import CoreGraphics
 /// 只靠窗口位置会把「最大化但没全屏」的窗口也算进去，所以刘海下沿那种情况要同时满足演示选项。
 @MainActor
 enum FullscreenDetector {
-    static func isFrontmostFullscreen(on screen: NSScreen) -> Bool {
-        guard let app = NSWorkspace.shared.frontmostApplication else { return false }
-        let pid = app.processIdentifier
-        if pid == ProcessInfo.processInfo.processIdentifier { return false }
+    static func status(on screen: NSScreen, avoidanceArea: CGRect?) -> (fullscreen: Bool, overlap: Bool) {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return (false, false) }
 
         let options = NSApp.currentSystemPresentationOptions
         let systemFullscreen = options.contains(.fullScreen) || options.contains(.autoHideMenuBar)
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
+        let windows = bounds(of: app.processIdentifier, primaryHeight: primaryHeight)
 
-        switch coverage(of: pid, on: screen) {
-        case .wholeScreen:
-            return true
-        case .belowTopEdge:
-            return systemFullscreen
-        case .none:
-            // 只有一块屏幕时，演示选项本身就足够说明问题（有些全屏游戏的窗口坐标比较怪）。
-            return options.contains(.fullScreen) && NSScreen.screens.count == 1
+        switch coverage(windows, in: screen.frame) {
+        case .wholeScreen: return (true, false)
+        case .belowTopEdge where systemFullscreen: return (true, false)
+        case .none where options.contains(.fullScreen) && NSScreen.screens.count == 1: return (true, false)
+        default: break
         }
+        let overlap = avoidanceArea.map { area in
+            windows.contains { overlaps($0.intersection(screen.frame), area: area) }
+        } ?? false
+        return (false, overlap)
     }
 
     enum Coverage {
-        case none
-        /// 窗口盖住整块屏幕，包括菜单栏所在的顶部。普通窗口做不到，一定是全屏。
-        case wholeScreen
-        /// 窗口从屏幕顶部附近（刘海或菜单栏下沿）一直铺到底，左右贴边。
-        case belowTopEdge
+        case none, wholeScreen, belowTopEdge
     }
 
-    static func coverage(of pid: pid_t, on screen: NSScreen) -> Coverage {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] else {
-            return .none
-        }
-        // 窗口列表用的坐标原点在主屏左上角、y 向下；NSScreen 的原点在主屏左下角、y 向上。
-        let primaryHeight = NSScreen.screens.first?.frame.height ?? screen.frame.height
-        let frame = screen.frame
-        let target = CGRect(x: frame.minX, y: primaryHeight - frame.maxY, width: frame.width, height: frame.height)
-        let tolerance: CGFloat = 2
-
-        var result = Coverage.none
-        for window in list {
+    private static func bounds(of pid: pid_t, primaryHeight: CGFloat) -> [CGRect] {
+        let options: CGWindowListOption = [.optionOnScreenOnly, .excludeDesktopElements]
+        guard let list = CGWindowListCopyWindowInfo(options, kCGNullWindowID) as? [[String: Any]] else { return [] }
+        return list.compactMap { window in
             guard (window[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value == pid,
                   (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
+                  (window[kCGWindowAlpha as String] as? NSNumber)?.doubleValue != 0,
                   let dictionary = window[kCGWindowBounds as String] as? NSDictionary,
-                  let bounds = CGRect(dictionaryRepresentation: dictionary as CFDictionary) else { continue }
-            let sides = abs(bounds.minX - target.minX) < tolerance
-                && abs(bounds.width - target.width) < tolerance
-                && abs(bounds.maxY - target.maxY) < tolerance
-            guard sides else { continue }
-            let top = bounds.minY - target.minY
+                  let bounds = CGRect(dictionaryRepresentation: dictionary as CFDictionary) else { return nil }
+            // Core Graphics 向下为正，转换后与 NSScreen、岛体使用同一坐标系。
+            return CGRect(x: bounds.minX, y: primaryHeight - bounds.maxY, width: bounds.width, height: bounds.height)
+        }
+    }
+
+    static func coverage(_ windows: [CGRect], in screen: CGRect) -> Coverage {
+        var result = Coverage.none
+        for bounds in windows {
+            let tolerance: CGFloat = 2
+            guard abs(bounds.minX - screen.minX) < tolerance,
+                  abs(bounds.width - screen.width) < tolerance,
+                  abs(bounds.minY - screen.minY) < tolerance else { continue }
+            let top = screen.maxY - bounds.maxY
             if abs(top) < tolerance { return .wholeScreen }
             if top > 0 && top <= 44 { result = .belowTopEdge }
         }
         return result
+    }
+
+    static func overlaps(_ window: CGRect, area: CGRect) -> Bool {
+        let intersection = window.intersection(area)
+        // 窗口只蹭到边缘时保留小岛，避免窗口移动几像素就反复切换。
+        return !intersection.isNull && intersection.width >= 48 && intersection.height >= 24
     }
 }

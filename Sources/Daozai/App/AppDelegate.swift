@@ -3,11 +3,12 @@ import Combine
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, NSMenuDelegate {
     // 在启动回调里创建，避免 NSObject 初始化器与主线程隔离之间的冲突。
     private var model: IslandModel!
     private var island: IslandWindowController?
     private var statusItem: NSStatusItem?
+    private let pageShortcuts = NSMenu(title: "直达功能页")
     private var settingsWindow: NSWindow?
     private var mailReader: MailReaderWindow?
     private var settingsAppearanceObserver: AnyCancellable?
@@ -86,13 +87,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         }
 
         let menu = NSMenu()
+        menu.delegate = self
         menu.addItem(menuItem("展开 / 收起小岛", #selector(toggleIsland)))
+        let pages = NSMenuItem(title: pageShortcuts.title, action: nil, keyEquivalent: "")
+        pages.submenu = pageShortcuts
+        menu.addItem(pages)
         menu.addItem(menuItem("收起时显示两侧翅膀", #selector(toggleCollapsedWings)))
         menu.addItem(menuItem("设置…", #selector(openSettings), key: ","))
         menu.addItem(.separator())
         menu.addItem(menuItem("退出岛仔", #selector(quit), key: "q"))
         item.menu = menu
         statusItem = item
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        pageShortcuts.removeAllItems()
+        for page in model.prefs.enabledPages {
+            let item = menuItem(page.title, #selector(openPageShortcut(_:)))
+            item.representedObject = page.rawValue
+            item.image = NSImage(systemSymbolName: page.symbol, accessibilityDescription: nil)
+            item.state = model.isOpen && model.page == page ? .on : .off
+            pageShortcuts.addItem(item)
+        }
+    }
+
+    @objc private func openPageShortcut(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let page = IslandPage(rawValue: raw),
+              let index = model.prefs.enabledPages.firstIndex(of: page) else { return }
+        if model.openPageShortcut(at: index) {
+            island?.focusForShortcuts()
+        }
     }
 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
@@ -109,7 +133,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     @objc private func toggleIsland() {
-        model.setOpen(!model.isOpen)
+        model.setOpen(!model.isOpen, requested: true)
+        if model.isOpen { island?.focusForShortcuts() }
     }
 
     @objc private func toggleCollapsedWings() {

@@ -28,6 +28,7 @@ final class BluetoothService: ObservableObject {
 
     private let queue = DispatchQueue(label: "daozai.bluetooth", qos: .utility)
     private let observer = BluetoothConnectionObserver()
+    private let receivers = WirelessReceiverReader()
     private var timer: Timer?
     private var reading = false
     private var pending = false
@@ -66,8 +67,9 @@ final class BluetoothService: ObservableObject {
             return
         }
         reading = true
+        let receivers = receivers
         queue.async { [weak self] in
-            let devices = BluetoothReader.pairedDevices()
+            let devices = BluetoothReader.pairedDevices() + receivers.devices()
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { self?.apply(devices) }
             }
@@ -83,6 +85,14 @@ final class BluetoothService: ObservableObject {
         if !firstRead {
             for device in current {
                 let previous = known[device.id]
+                if device.receiver != nil {
+                    // USB 接收器会留在线，休眠的外设可能只是不回包，不能据此弹出连接或断开提醒。
+                    if BluetoothDevice.shouldWarnLowBattery(previous: previous?.lowest, current: device.lowest, threshold: lowBatteryThreshold()),
+                       let level = device.lowest {
+                        onEvent?(.lowBattery(device, level))
+                    }
+                    continue
+                }
                 if previous == nil {
                     // 新连上：有电量就马上提示，没有就最多等 10 秒。
                     if device.hasBattery {
@@ -101,6 +111,7 @@ final class BluetoothService: ObservableObject {
                 }
             }
             for (id, device) in known where !current.contains(where: { $0.id == id }) {
+                if device.receiver != nil { continue }
                 let wasAnnounced = awaitingBattery.removeValue(forKey: id) == nil
                 if wasAnnounced { onEvent?(.disconnected(device)) }
                 recentlyDisconnected.removeAll { $0.id == id }

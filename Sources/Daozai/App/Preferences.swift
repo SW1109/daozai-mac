@@ -381,6 +381,9 @@ final class Preferences: ObservableObject {
     @Published var hideInFullscreen: Bool {
         didSet { defaults.set(hideInFullscreen, forKey: Keys.hideInFullscreen) }
     }
+    @Published var avoidOverlappingWindows: Bool {
+        didSet { defaults.set(avoidOverlappingWindows, forKey: Keys.avoidOverlappingWindows) }
+    }
     /// 日程开始前在小岛上提醒。
     @Published var calendarReminders: Bool {
         didSet { defaults.set(calendarReminders, forKey: Keys.calendarReminders) }
@@ -445,6 +448,7 @@ final class Preferences: ObservableObject {
         static let hiddenSettingsPages = "hiddenSettingsPages"
         static let calendarReminders = "calendarReminders"
         static let hideInFullscreen = "hideInFullscreen"
+        static let avoidOverlappingWindows = "avoidOverlappingWindows"
         static let peekOnBluetoothConnect = "peekOnBluetoothConnect"
         static let peekOnBluetoothDisconnect = "peekOnBluetoothDisconnect"
         static let bluetoothLowBattery = "bluetoothLowBattery"
@@ -475,7 +479,7 @@ final class Preferences: ObservableObject {
             islandSizePercent = LegacyIslandScale(rawValue: defaults.string(forKey: Keys.islandScale) ?? "")?.percent ?? 100
         }
         dockEdge = DockEdge(rawValue: defaults.string(forKey: Keys.dockEdge) ?? "") ?? .top
-        islandOutline = IslandOutline(rawValue: defaults.string(forKey: Keys.islandOutline) ?? "") ?? .notch
+        islandOutline = IslandOutline(rawValue: defaults.string(forKey: Keys.islandOutline) ?? "") ?? .pill
         wingDirection = WingDirection(rawValue: defaults.string(forKey: Keys.wingDirection) ?? "") ?? .leftOnly
         pillHorizontalPosition = PillHorizontalPosition(rawValue: defaults.string(forKey: Keys.pillHorizontalPosition) ?? "") ?? .center
         albumAmbientGlow = defaults.object(forKey: Keys.albumAmbientGlow) as? Bool ?? true
@@ -523,6 +527,7 @@ final class Preferences: ObservableObject {
         hiddenSettingsPages = defaults.stringArray(forKey: Keys.hiddenSettingsPages) ?? []
         calendarReminders = defaults.object(forKey: Keys.calendarReminders) as? Bool ?? true
         hideInFullscreen = defaults.object(forKey: Keys.hideInFullscreen) as? Bool ?? true
+        avoidOverlappingWindows = defaults.object(forKey: Keys.avoidOverlappingWindows) as? Bool ?? true
         peekOnBluetoothConnect = defaults.object(forKey: Keys.peekOnBluetoothConnect) as? Bool ?? true
         peekOnBluetoothDisconnect = defaults.object(forKey: Keys.peekOnBluetoothDisconnect) as? Bool ?? true
         bluetoothLowBattery = defaults.object(forKey: Keys.bluetoothLowBattery) as? Int ?? 20

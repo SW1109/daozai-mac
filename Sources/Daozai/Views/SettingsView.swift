@@ -517,10 +517,13 @@ struct GeneralSettings: View {
                 }
             }
 
-            SettingsSection("全屏应用") {
+            SettingsSection("窗口避让") {
                 SettingToggle("前台应用全屏时隐藏小岛",
                               detail: "当前前台应用：\(model.frontmostFullscreen ? "全屏" : "未全屏")。隐藏后不挡全屏应用顶部的工具栏，验证码和日程提醒仍会弹出。",
                               isOn: $prefs.hideInFullscreen)
+                SettingsDivider()
+                SettingToggle("窗口重叠时自动避让", detail: "前台窗口挡住小岛的展开区域时，小岛收成细条，点按细条可展开。验证码和日程提醒仍会出现。",
+                              isOn: $prefs.avoidOverlappingWindows)
             }
 
             SettingsSection("隐私") {
@@ -764,6 +767,9 @@ struct PositionSettings: View {
                        !prefs.preferredScreenName.isEmpty {
                         SettingsHint("已保存的「\(prefs.preferredScreenName)」当前未连接，暂时使用主显示器。", color: SettingsPalette.warning)
                     }
+                }
+                if screenList.screens.count > 1 {
+                    SettingsHint("展开后拖动左上角日期，松手时小岛会停靠到指针所在的显示器。")
                 }
                 if !model.geometry.hasNotch {
                     SettingsRow("停靠边") {
@@ -1042,6 +1048,7 @@ struct PagesSettings: View {
                     }
                 }
             }
+            SettingsHint("可从菜单栏胶囊图标或小岛右键菜单直达功能页。小岛接收键盘输入时，按 ⌘1 至 ⌘9 打开顺序对应的页面。")
             HStack {
                 SettingsHint("顺序就是岛上切换条的顺序。隐藏页面只是不在岛上显示，提醒和后台刷新照常工作；至少要保留一个页面。「关闭并隐藏」还会把这一页的设置入口从侧栏和这里藏起来，点「显示入口」随时找回。")
                 Button("恢复默认") {
@@ -1785,7 +1792,7 @@ struct DeviceSettings: View {
                 SettingsRow("电量低提醒") {
                     SettingsSegmented(selection: $prefs.bluetoothLowBattery, options: [(0, "不提醒"), (10, "10%"), (15, "15%"), (20, "20%"), (30, "30%")], minItemWidth: 48)
                 }
-                SettingsHint("电量来自系统蓝牙（和「控制中心」里看到的一样）。AirPods、Beats、妙控键盘鼠标，以及大多数通过免提协议报告电量的耳机都能显示；没有报告电量的设备只显示已连接。")
+                SettingsHint("支持系统蓝牙电量，以及部分通过罗技 Bolt、Unifying 或 LIGHTSPEED 接收器报告 HID++ 2.0 电量的设备。未报告具体百分比时显示连接状态。")
             }
 
             SettingsSection("当前已连接") {

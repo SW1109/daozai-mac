@@ -54,6 +54,10 @@ enum ScreenLocator {
         }
     }
 
+    static func screen(containing point: CGPoint) -> NSScreen? {
+        NSScreen.screens.first { $0.frame.contains(point) }
+    }
+
     static func screen(for mode: DisplayMode, preferredID: UInt32 = 0, preferredName: String = "") -> NSScreen? {
         let screens = NSScreen.screens
         switch mode {

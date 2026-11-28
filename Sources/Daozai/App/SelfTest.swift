@@ -511,6 +511,9 @@ enum SelfTest {
         if let testDefaults = UserDefaults(suiteName: suite) {
             defer { testDefaults.removePersistentDomain(forName: suite) }
             let prefs = Preferences(defaults: testDefaults)
+            check("新设置默认胶囊与窗口避让", prefs.islandOutline == .pill && prefs.avoidOverlappingWindows)
+            prefs.islandOutline = .notch
+            check("保留已保存的岛体形状", Preferences(defaults: testDefaults).islandOutline == .notch)
             check("默认启用全部 \(IslandPage.allCases.count) 个页面", prefs.enabledPages == IslandPage.allCases)
             prefs.movePage(.today, offset: -1)
             check("页面上移排序生效", prefs.orderedPages[prefs.orderedPages.count - 2] == .today)
@@ -926,6 +929,24 @@ enum SelfTest {
         check("移动后的新 UID", IMAPConnection.copyUID("* OK [COPYUID 38505 304 3956] Done") == 3956
               && IMAPConnection.copyUID("D003 OK [COPYUID 1 2:3 7:8] Done") == nil && IMAPConnection.copyUID("D003 OK Done") == nil)
         check("回收站显示名", MailOps.displayName("[Gmail]/Trash") == "Trash" && MailOps.displayName("&XfJSIJZk-") == "已删除")
+
+        print("▸ 窗口避让和接收器电量")
+        do {
+            // 模拟位于主屏左上方的外接屏，避免只在单屏正坐标下碰巧通过。
+            let screen = CGRect(x: -1280, y: 200, width: 1280, height: 800)
+            let area = CGRect(x: -820, y: 890, width: 440, height: 110)
+            let window = CGRect(x: -950, y: 500, width: 800, height: 474)
+            check("最大化与全屏几何可区分", FullscreenDetector.coverage([screen], in: screen) == .wholeScreen
+                  && FullscreenDetector.coverage([CGRect(x: screen.minX, y: screen.minY, width: screen.width, height: screen.height - 24)], in: screen) == .belowTopEdge)
+            check("窗口避让只处理有效重叠", FullscreenDetector.overlaps(window, area: area)
+                  && !FullscreenDetector.overlaps(CGRect(x: 0, y: 890, width: 800, height: 100), area: area)
+                  && !FullscreenDetector.overlaps(CGRect(x: -880, y: 890, width: 80, height: 120), area: area))
+            check("接收器只显示有效百分比", WirelessReceiverReader.batteryPercentage(from: [83, 8, 0, 0]) == 83
+                  && WirelessReceiverReader.batteryPercentage(from: [100, 8, 3]) == 100
+                  && [[0, 4, 0], [101, 8, 0], [45, 0, 255], [45]].allSatisfy {
+                      WirelessReceiverReader.batteryPercentage(from: $0) == nil
+                  })
+        }
 
         print("▸ 底部停靠镶像")
         do {

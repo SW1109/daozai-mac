@@ -8,6 +8,7 @@ enum Layout {
     static let canvas = CGSize(width: 780, height: 320)
 
     static let openMinWidth: CGFloat = 440
+    static let avoidanceHandle = CGSize(width: 72, height: 16)
     /// 展开后刘海两侧至少各留 130pt 放日期、电量。
     static let openSideRoom: CGFloat = 260
     /// 展开后刘海下方的高度（页面内容 + 页面切换条 + 底边距），按页面内容多少分别设定。

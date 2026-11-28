@@ -12,7 +12,7 @@ struct DevicesPage: View {
                 Image(systemName: "headphones")
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(Color.ink.opacity(0.5))
-                Text(bluetooth.ready ? "没有已连接的蓝牙设备" : "正在读取蓝牙设备…")
+                Text(bluetooth.ready ? "没有已连接的无线设备" : "正在读取无线设备…")
                     .font(.system(size: 13, weight: .semibold))
                 Text("耳机、键盘、鼠标连上后会显示电量")
                     .font(.system(size: 11))
@@ -67,6 +67,12 @@ struct DeviceRow: View {
                 Text(device.name)
                     .font(.system(size: 12, weight: .semibold))
                     .lineLimit(1)
+                if let receiver = device.receiver {
+                    Text(receiver + " · USB 接收器")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Color.ink.opacity(0.45))
+                        .lineLimit(1)
+                }
                 if device.hasBattery {
                     HStack(spacing: 10) {
                         if let single = device.single { BatteryMeter(label: nil, level: single, threshold: threshold) }

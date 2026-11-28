@@ -14,6 +14,17 @@ struct IslandContextMenu: View {
 
     var body: some View {
         Button("岛仔设置…") { IslandMenu.openSettings(for: nil) }
+        Menu("直达功能页") {
+            ForEach(model.prefs.enabledPages) { page in
+                Button {
+                    if let index = model.prefs.enabledPages.firstIndex(of: page) {
+                        model.openPageShortcut(at: index)
+                    }
+                } label: {
+                    Label(page.title, systemImage: page.symbol)
+                }
+            }
+        }
         if model.isOpen {
             let tab = SettingsNavigation.Tab.forPage(model.page)
             if tab != .general {

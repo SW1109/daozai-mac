@@ -4,7 +4,7 @@ import IOBluetooth
 /// 一个已配对的蓝牙设备及其电量。电量为 nil 表示设备没有报告（或者报告的是 0，即未知）。
 struct BluetoothDevice: Identifiable, Equatable, Sendable {
     enum Kind: Equatable, Sendable {
-        case airpods, airpodsPro, airpodsMax, headphones, speaker, keyboard, mouse, gamepad, phone, computer, watch, other
+        case airpods, airpodsPro, airpodsMax, headphones, speaker, keyboard, mouse, gamepad, phone, computer, watch, receiver, other
 
         var symbol: String {
             switch self {
@@ -19,6 +19,7 @@ struct BluetoothDevice: Identifiable, Equatable, Sendable {
             case .phone: return "iphone"
             case .computer: return "laptopcomputer"
             case .watch: return "applewatch"
+            case .receiver: return "antenna.radiowaves.left.and.right"
             case .other: return "dot.radiowaves.left.and.right"
             }
         }
@@ -41,6 +42,7 @@ struct BluetoothDevice: Identifiable, Equatable, Sendable {
     var left: Int?
     var right: Int?
     var caseLevel: Int?
+    var receiver: String? = nil
 
     var hasBattery: Bool { single != nil || left != nil || right != nil || caseLevel != nil }
 

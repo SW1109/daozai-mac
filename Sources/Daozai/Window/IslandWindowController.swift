@@ -15,6 +15,7 @@ final class IslandWindowController {
     private var cancellables = Set<AnyCancellable>()
     private var fallbackTimer: Timer?
     private var fullscreenTimer: Timer?
+    private var screenDrag: (pointer: CGPoint, origin: CGPoint)?
     private var scrollAccumulatorX: CGFloat = 0
     private var scrollAccumulatorY: CGFloat = 0
     private var lastWheelPageSwitch = Date.distantPast
@@ -37,6 +38,7 @@ final class IslandWindowController {
         container.model = model
         container.addSubview(host)
         panel.contentView = container
+        model.moveIsland = { [weak self] finished in self?.handleScreenDrag(finished: finished) }
     }
 
     func start() {
@@ -48,19 +50,26 @@ final class IslandWindowController {
 
         // 兜底：偶尔漏掉鼠标事件（切换桌面、睡眠唤醒）时也能恢复正确的穿透状态。
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.trackPointer() }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if self.model.isMovingIsland && NSEvent.pressedMouseButtons & 1 == 0 {
+                    self.handleScreenDrag(finished: true)
+                } else {
+                    self.trackPointer()
+                }
+            }
         }
         RunLoop.main.add(timer, forMode: .common)
         fallbackTimer = timer
 
-        // 全屏状态每秒查一次；切换应用、切换桌面时额外立即查。
+        // 全屏与窗口重叠共享一次窗口快照。切换应用或桌面时立即更新。
         let fullscreen = Timer(timeInterval: 1, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkFullscreen() }
+            MainActor.assumeIsolated { self?.checkWindowStatus() }
         }
         fullscreen.tolerance = 0.3
         RunLoop.main.add(fullscreen, forMode: .common)
         fullscreenTimer = fullscreen
-        checkFullscreen()
+        checkWindowStatus()
 
         let oled = Timer(timeInterval: 45, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.oledTick() }
@@ -80,13 +89,18 @@ final class IslandWindowController {
     }
 
     private func oledTick() {
-        // 展开、有提示、鼠标在岛上时不动，回到收起静止再继续。
-        guard model.prefs.oledShift, !model.geometry.hasNotch, !model.isOpen, model.peek == nil, panel.ignoresMouseEvents else { return }
+        // 展开、有提示、避让或鼠标在岛上时不动，回到收起静止再继续。
+        guard !model.showsAvoidanceHandle, model.prefs.oledShift, !model.geometry.hasNotch, !model.isOpen, model.peek == nil, panel.ignoresMouseEvents else { return }
         oledStep += 1
         placePanel()
     }
 
+    func focusForShortcuts() {
+        panel.makeKey()
+    }
+
     func stop() {
+        model.moveIsland = nil
         oledTimer?.invalidate()
         oledTimer = nil
         monitors.forEach { NSEvent.removeMonitor($0) }
@@ -100,15 +114,25 @@ final class IslandWindowController {
         fullscreenTimer = nil
     }
 
-    // MARK: - 全屏
+    // MARK: - 窗口避让
 
-    private func checkFullscreen() {
+    private func checkWindowStatus() {
+        guard !model.isMovingIsland else { return }
         guard let screen = ScreenLocator.screen(
             for: model.prefs.displayMode,
             preferredID: model.prefs.preferredScreenID,
             preferredName: model.prefs.preferredScreenName
         ) else { return }
-        model.updateFullscreen(FullscreenDetector.isFrontmostFullscreen(on: screen))
+        let frame = panel.frame
+        let band = model.geometry.notchSize.height
+        let width = min(frame.width, Layout.openMinWidth * CGFloat(model.prefs.islandSizePercent) / 100)
+        let depth = band + 74
+        let area = CGRect(x: frame.midX - width / 2,
+                          y: model.dockMirrored ? frame.minY : frame.maxY - depth,
+                          width: width, height: depth)
+        let state = FullscreenDetector.status(on: screen, avoidanceArea: model.prefs.avoidOverlappingWindows ? area : nil)
+        model.updateFullscreen(state.fullscreen)
+        model.updateWindowOverlap(state.overlap)
     }
 
     // MARK: - 摆放
@@ -119,6 +143,7 @@ final class IslandWindowController {
     }
 
     private func placePanel() {
+        guard !model.isMovingIsland else { return }
         let geometry = model.geometry
         let size = Layout.canvas
         // 有刘海时永远对准刘海；外接屏的胶囊可以放到顶部偏左，避开右边的状态栏图标。
@@ -132,7 +157,7 @@ final class IslandWindowController {
         }
         let frame = CGRect(
             x: (centerX - size.width / 2).rounded(),
-            y: geometry.screenFrame.maxY - size.height,
+            y: model.dockMirrored ? geometry.screenFrame.minY : geometry.screenFrame.maxY - size.height,
             width: size.width,
             height: size.height
         )
@@ -140,6 +165,33 @@ final class IslandWindowController {
             panel.setFrame(frame, display: true)
         }
         trackPointer()
+    }
+
+    private func handleScreenDrag(finished: Bool) {
+        let pointer = NSEvent.mouseLocation
+        if finished {
+            guard screenDrag != nil else { return }
+            screenDrag = nil
+            model.setMovingIsland(false)
+            if let target = ScreenLocator.screen(containing: pointer), target.frame != model.geometry.screenFrame {
+                model.prefs.preferredScreenID = ScreenLocator.screenID(target)
+                model.prefs.preferredScreenName = target.localizedName
+                model.prefs.displayMode = .specific
+            }
+            // 松手落在屏幕间隙或原屏时回到原停靠位置。
+            reposition()
+            checkWindowStatus()
+            return
+        }
+        guard model.isOpen, !model.isEditing, NSScreen.screens.count > 1 else { return }
+        if screenDrag == nil {
+            screenDrag = (pointer, panel.frame.origin)
+            model.setMovingIsland(true)
+        }
+        guard let drag = screenDrag else { return }
+        // 直接用 AppKit 全局坐标跟随，不受窗口移动、屏幕排列或缩放影响。
+        panel.setFrameOrigin(CGPoint(x: drag.origin.x + pointer.x - drag.pointer.x,
+                                     y: drag.origin.y + pointer.y - drag.pointer.y))
     }
 
     private func applyCaptureSetting(_ hide: Bool) {
@@ -177,17 +229,30 @@ final class IslandWindowController {
         }) {
             monitors.append(monitor)
         }
-        // 按 Esc 收起展开中的小岛（含钉住状态）。
+        // 小岛接收键盘输入时，Esc 收起，Command + 数字直达页面。
         if let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown, handler: { [weak self] event in
             let windowNumber = event.windowNumber
             let keyCode = event.keyCode
             let consumed = MainActor.assumeIsolated {
                 // 正在输入时 Esc 交给输入框（取消编辑），不收起小岛。
-                guard let self, self.model.isOpen, !self.model.isEditing, windowNumber == self.panel.windowNumber, keyCode == 53 else {
+                guard let self, self.model.isOpen, !self.model.isEditing, windowNumber == self.panel.windowNumber else {
                     return false
                 }
-                self.model.setOpen(false)
-                return true
+                if keyCode == 53 {
+                    if self.model.isMovingIsland {
+                        self.screenDrag = nil
+                        self.model.setMovingIsland(false)
+                        self.reposition()
+                    } else {
+                        self.model.setOpen(false)
+                    }
+                    return true
+                }
+                let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+                guard modifiers == .command,
+                      let key = event.charactersIgnoringModifiers, let number = Int(key),
+                      (1...9).contains(number) else { return false }
+                return self.model.openPageShortcut(at: number - 1)
             }
             return consumed ? nil : event
         }) {
@@ -210,17 +275,17 @@ final class IslandWindowController {
             MainActor.assumeIsolated {
                 self?.panel.orderFrontRegardless()
                 self?.trackPointer()
-                self?.checkFullscreen()
+                self?.checkWindowStatus()
             }
             // 切换到全屏桌面有一段动画，结束后再确认一次。
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                MainActor.assumeIsolated { self?.checkFullscreen() }
+                MainActor.assumeIsolated { self?.checkWindowStatus() }
             }
         }))
         observers.append((workspace, workspace.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.checkFullscreen() }
+            MainActor.assumeIsolated { self?.checkWindowStatus() }
         }))
         observers.append((workspace, workspace.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
@@ -258,7 +323,8 @@ final class IslandWindowController {
             model.$isOpen.map { _ in () },
             model.$peek.map { _ in () },
             model.lyrics.$collapsedLine.map { $0 != nil }.removeDuplicates().map { _ in () },
-            model.$fullscreenHidden.removeDuplicates().map { _ in () }
+            Publishers.Merge(model.$fullscreenHidden, model.$windowOverlapsIsland)
+                .map { _ in () }
         )
         .receive(on: RunLoop.main)
         .sink { [weak self] _ in self?.trackPointer() }
@@ -298,6 +364,12 @@ final class IslandWindowController {
         .sink { [weak self] _ in self?.trackPointer() }
         .store(in: &cancellables)
 
+        model.prefs.$avoidOverlappingWindows
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.checkWindowStatus() }
+            .store(in: &cancellables)
+
         model.prefs.$hideFromCapture
             .receive(on: RunLoop.main)
             .sink { [weak self] hide in self?.applyCaptureSetting(hide) }
@@ -307,6 +379,7 @@ final class IslandWindowController {
     private var lastMouse = CGPoint(x: -1, y: -1)
 
     private func trackPointer() {
+        guard !model.isMovingIsland else { return }
         let mouse = NSEvent.mouseLocation
         let moved = mouse != lastMouse
         lastMouse = mouse
