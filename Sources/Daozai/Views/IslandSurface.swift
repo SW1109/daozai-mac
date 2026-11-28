@@ -32,13 +32,15 @@ struct IslandSurface: View {
     let hovering: Bool
     let ambientColor: Color?
     let fluidPointer: FluidPointer
+    var mirrorVertically: Bool = false
 
     /// 悬浮云没有封面时的中性色（岛仔 fluid.rs NEUTRAL）。
     static let neutral = Color(red: 0.62, green: 0.66, blue: 0.74)
     static let cream = Color(red: 1, green: 243 / 255, blue: 228 / 255)
 
     private var shape: IslandShape {
-        IslandShape(flare: metrics.flare, flareHeight: metrics.flareHeight, radius: metrics.radius, topLeft: metrics.topLeft, topRight: metrics.topRight)
+        IslandShape(flare: metrics.flare, flareHeight: metrics.flareHeight, radius: metrics.radius, topLeft: metrics.topLeft, topRight: metrics.topRight,
+                    mirrorVertically: mirrorVertically)
     }
 
     var body: some View {

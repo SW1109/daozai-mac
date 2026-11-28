@@ -11,6 +11,8 @@ struct IslandShape: Shape {
     var radius: CGFloat
     var topLeft: CGFloat = 0
     var topRight: CGFloat = 0
+    /// 底部停靠：整体垂直镜像，flare 挨着屏幕下边，圆角在上面。不参与动画（dock 边不会频繁切换）。
+    var mirrorVertically: Bool = false
 
     var animatableData: AnimatablePair<CGFloat, AnimatablePair<CGFloat, AnimatablePair<CGFloat, AnimatablePair<CGFloat, CGFloat>>>> {
         get { AnimatablePair(flare, AnimatablePair(flareHeight, AnimatablePair(radius, AnimatablePair(topLeft, topRight)))) }
@@ -25,7 +27,10 @@ struct IslandShape: Shape {
 
     func path(in rect: CGRect) -> Path {
         let body = rect.insetBy(dx: flare, dy: 0)
-        let rows = Self.sections(body: body, flare: flare, flareHeight: flareHeight, radius: radius, topLeft: topLeft, topRight: topRight)
+        var rows = Self.sections(body: body, flare: flare, flareHeight: flareHeight, radius: radius, topLeft: topLeft, topRight: topRight)
+        if mirrorVertically {
+            rows = rows.map { Row(y: body.minY + body.maxY - $0.y, left: $0.left, right: $0.right) }.reversed()
+        }
         var path = Path()
         guard let first = rows.first else { return path }
         // 右侧自上而下，再左侧自下而上（与上游 outline 相同的顺时针顺序）。

@@ -20,20 +20,22 @@ struct IslandRootView: View {
                 hovering: model.hovering,
                 // 悬浮云本身就是随封面换色的，不受「透出封面主色」开关影响。
                 ambientColor: (prefs.albumAmbientGlow || prefs.skin == .fluid) ? player.ambientColor : nil,
-                fluidPointer: model.fluidPointer
+                fluidPointer: model.fluidPointer,
+                mirrorVertically: model.dockMirrored
             )
 
             content(metrics)
-                .frame(width: metrics.bodySize.width, height: metrics.bodySize.height, alignment: .top)
+                .frame(width: metrics.bodySize.width, height: metrics.bodySize.height, alignment: model.dockMirrored ? .bottom : .top)
                 // 换皮肤时整体重建一次，所有视图都换上新皮肤的文字颜色。
                 .id(prefs.skin)
-                .clipShape(IslandShape(flare: 0, flareHeight: 0.5, radius: metrics.radius, topLeft: metrics.topLeft, topRight: metrics.topRight))
+                .clipShape(IslandShape(flare: 0, flareHeight: 0.5, radius: metrics.radius, topLeft: metrics.topLeft, topRight: metrics.topRight,
+                                       mirrorVertically: model.dockMirrored))
                 .contentShape(Rectangle())
                 .contextMenu { IslandContextMenu(model: model) }
         }
         // 单侧翅膀时岛体整体平移，刘海仍然在画布正中。
         .offset(x: metrics.centerOffsetX)
-        .frame(width: Layout.canvas.width, height: Layout.canvas.height, alignment: .top)
+        .frame(width: Layout.canvas.width, height: Layout.canvas.height, alignment: model.dockMirrored ? .bottom : .top)
         .opacity(model.fullscreenHidden && model.peek == nil ? 0 : 1)
         .animation(model.isOpen ? Layout.openSpring : (model.hovering ? Motion.hover : Layout.closeSpring), value: metrics)
         .animation(.easeInOut(duration: 0.2), value: model.fullscreenHidden)

@@ -78,27 +78,38 @@ enum IslandOutline: String, CaseIterable, Identifiable {
     }
 }
 
-/// 展开面板及无刘海胶囊尺寸档位（有刘海屏幕会严格保护物理刘海贴合尺寸不变形）。
-enum IslandScale: String, CaseIterable, Identifiable {
-    case compact
-    case standard
-    case spacious
+/// 旧版展开面板尺寸档位：现在用「displaySizePercent」的连续滑杆代替，只用于迁移旧设置。
+private enum LegacyIslandScale: String {
+    case compact, standard, spacious
+
+    var percent: Int {
+        switch self {
+        case .compact: return 90
+        case .standard: return 100
+        case .spacious: return 110
+        }
+    }
+}
+
+/// 给自检用：验证旧三档设置换算的百分比，不想把 LegacyIslandScale 本身公开出去。
+enum LegacyIslandScaleForTest {
+    static let compact = 90
+    static let standard = 100
+    static let spacious = 110
+}
+
+/// 小岛停靠在屏幕哪条边。有物理刘海的屏幕始终贴着刘海，只能是顶部；
+/// 外接屏等无刘海屏幕上是悬浮胶囊，可以选顶部或底部。对应岛仔的 Dock（这里先做顶部 / 底部，左右两侧停靠还没做）。
+enum DockEdge: String, CaseIterable, Identifiable {
+    case top
+    case bottom
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .compact: return "紧凑"
-        case .standard: return "标准"
-        case .spacious: return "舒展"
-        }
-    }
-
-    var factor: CGFloat {
-        switch self {
-        case .compact: return 0.92
-        case .standard: return 1.0
-        case .spacious: return 1.1
+        case .top: return "顶部"
+        case .bottom: return "底部"
         }
     }
 }
@@ -201,8 +212,13 @@ final class Preferences: ObservableObject {
     @Published var islandOutline: IslandOutline {
         didSet { defaults.set(islandOutline.rawValue, forKey: Keys.islandOutline) }
     }
-    @Published var islandScale: IslandScale {
-        didSet { defaults.set(islandScale.rawValue, forKey: Keys.islandScale) }
+    /// 展开后面板的缩放，80–140，step 5（100 = 原始大小）；收起时始终严丝合缝贴边，不受这个设置影响。
+    @Published var islandSizePercent: Int {
+        didSet { defaults.set(islandSizePercent, forKey: Keys.islandSizePercent) }
+    }
+    /// 停靠边：只有无刘海屏幕才能选底部，有刘海屏幕始终按顶部处理。
+    @Published var dockEdge: DockEdge {
+        didSet { defaults.set(dockEdge.rawValue, forKey: Keys.dockEdge) }
     }
     @Published var wingDirection: WingDirection {
         didSet { defaults.set(wingDirection.rawValue, forKey: Keys.wingDirection) }
@@ -328,6 +344,11 @@ final class Preferences: ObservableObject {
     @Published var disabledPages: [String] {
         didSet { defaults.set(disabledPages, forKey: Keys.disabledPages) }
     }
+    /// 功能关着时，连它在设置侧栏、页面管理里的入口也一起藏起来（IslandPage.rawValue 列表）。
+    /// 功能重新打开时自动从这里移除。
+    @Published private(set) var hiddenSettingsPages: [String] {
+        didSet { defaults.set(hiddenSettingsPages, forKey: Keys.hiddenSettingsPages) }
+    }
     /// 读取 Dock 红点显示未读消息（需要辅助功能权限）。
     @Published var unreadEnabled: Bool {
         didSet { defaults.set(unreadEnabled, forKey: Keys.unreadEnabled) }
@@ -384,6 +405,8 @@ final class Preferences: ObservableObject {
         static let settingsAppearance = "settingsAppearance"
         static let skin = "skin"
         static let islandScale = "islandScale"
+        static let islandSizePercent = "islandSizePercent"
+        static let dockEdge = "dockEdge"
         static let islandOutline = "islandOutline"
         static let wingDirection = "wingDirection"
         static let pillHorizontalPosition = "pillHorizontalPosition"
@@ -419,6 +442,7 @@ final class Preferences: ObservableObject {
         static let collapsedLyricsPlacement = "collapsedLyricsPlacement"
         static let pageOrder = "pageOrder"
         static let disabledPages = "disabledPages"
+        static let hiddenSettingsPages = "hiddenSettingsPages"
         static let calendarReminders = "calendarReminders"
         static let hideInFullscreen = "hideInFullscreen"
         static let peekOnBluetoothConnect = "peekOnBluetoothConnect"
@@ -444,7 +468,13 @@ final class Preferences: ObservableObject {
         preferredScreenName = defaults.string(forKey: Keys.preferredScreenName) ?? ""
         settingsAppearance = SettingsAppearance(rawValue: defaults.string(forKey: Keys.settingsAppearance) ?? "") ?? .system
         skin = IslandSkin.migrate(defaults.string(forKey: Keys.skin))
-        islandScale = IslandScale(rawValue: defaults.string(forKey: Keys.islandScale) ?? "") ?? .standard
+        if let saved = defaults.object(forKey: Keys.islandSizePercent) as? Int {
+            islandSizePercent = saved
+        } else {
+            // 迁移旧的三档设置。
+            islandSizePercent = LegacyIslandScale(rawValue: defaults.string(forKey: Keys.islandScale) ?? "")?.percent ?? 100
+        }
+        dockEdge = DockEdge(rawValue: defaults.string(forKey: Keys.dockEdge) ?? "") ?? .top
         islandOutline = IslandOutline(rawValue: defaults.string(forKey: Keys.islandOutline) ?? "") ?? .notch
         wingDirection = WingDirection(rawValue: defaults.string(forKey: Keys.wingDirection) ?? "") ?? .leftOnly
         pillHorizontalPosition = PillHorizontalPosition(rawValue: defaults.string(forKey: Keys.pillHorizontalPosition) ?? "") ?? .center
@@ -490,6 +520,7 @@ final class Preferences: ObservableObject {
         }
         pageOrder = Self.normalizedOrder(defaults.stringArray(forKey: Keys.pageOrder) ?? [])
         disabledPages = defaults.stringArray(forKey: Keys.disabledPages) ?? []
+        hiddenSettingsPages = defaults.stringArray(forKey: Keys.hiddenSettingsPages) ?? []
         calendarReminders = defaults.object(forKey: Keys.calendarReminders) as? Bool ?? true
         hideInFullscreen = defaults.object(forKey: Keys.hideInFullscreen) as? Bool ?? true
         peekOnBluetoothConnect = defaults.object(forKey: Keys.peekOnBluetoothConnect) as? Bool ?? true
@@ -539,6 +570,10 @@ final class Preferences: ObservableObject {
         var next = Set(disabledPages)
         if enabled {
             next.remove(page.rawValue)
+            // 重新打开功能时，它在设置里的入口也跟着恢复。
+            if hiddenSettingsPages.contains(page.rawValue) {
+                hiddenSettingsPages = hiddenSettingsPages.filter { $0 != page.rawValue }
+            }
         } else {
             // 至少保留一个启用页面，避免展开后空白。
             let remaining = orderedPages.filter { $0 != page && !next.contains($0.rawValue) }
@@ -546,6 +581,24 @@ final class Preferences: ObservableObject {
             next.insert(page.rawValue)
         }
         disabledPages = orderedPages.map(\.rawValue).filter { next.contains($0) }
+    }
+
+    /// 这个功能在设置侧栏、页面管理里是不是藏起来了（仍然可以通过「显示入口」找回）。
+    func isSettingsHidden(_ page: IslandPage) -> Bool {
+        hiddenSettingsPages.contains(page.rawValue)
+    }
+
+    /// 藏起设置入口：功能还开着时先关掉它（不能一边用一边把设置藏起来）；已经关着就只藏入口。
+    /// 显示入口：只是把它放回列表，不会顺带打开功能。
+    func setSettingsHidden(_ page: IslandPage, hidden: Bool) {
+        if hidden, isPageEnabled(page) {
+            setPage(page, enabled: false)
+            // 只剩这一页时关不掉，也就不能把它的入口藏起来（不然连打开它的地方都找不到了）。
+            guard !isPageEnabled(page) else { return }
+        }
+        var next = Set(hiddenSettingsPages)
+        if hidden { next.insert(page.rawValue) } else { next.remove(page.rawValue) }
+        hiddenSettingsPages = orderedPages.map(\.rawValue).filter { next.contains($0) }
     }
 
     func movePage(_ page: IslandPage, offset: Int) {
@@ -560,6 +613,7 @@ final class Preferences: ObservableObject {
     func resetPages() {
         pageOrder = IslandPage.allCases.map(\.rawValue)
         disabledPages = []
+        hiddenSettingsPages = []
     }
 }
 

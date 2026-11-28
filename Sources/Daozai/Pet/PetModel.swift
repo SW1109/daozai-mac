@@ -47,6 +47,8 @@ final class PetModel: ObservableObject {
     private var musicResumedAt: Date?
 
     private var reaction: (state: PetState, until: Date)?
+    /// 十二组表情序列图的播放状态；按帧由 PetFace 每次画面读取、推进。
+    let expressions = PetExpressionPlayer()
     private var wasAsleep = false
     private var wakingUntil = Date.distantPast
     private var timer: Timer?
@@ -82,9 +84,10 @@ final class PetModel: ObservableObject {
         timer = nil
     }
 
-    /// 喝水 → 满足，完成番茄、完成待办 → 开心。
-    func react(_ state: PetState, seconds: TimeInterval = 2.6) {
-        reaction = (state, Date().addingTimeInterval(seconds))
+    /// 喝水 → 满足，完成番茄、完成待办 → 开心。立即切到对应的表情序列图，反馈状态保持这段表情播完的时长。
+    func react(_ state: PetState) {
+        let duration = expressions.react(state)
+        reaction = (state, Date().addingTimeInterval(duration))
         update()
     }
 

@@ -33,6 +33,13 @@ cp Support/Info.plist "$APP/Contents/Info.plist"
 cp Support/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 
+# 表情序列图等 SwiftPM 资源包（Package.swift 的 .copy()），编译时放在二进制旁边，这里挪进应用包。
+if [[ -d "$BIN_DIR/Daozai_Daozai.bundle" ]]; then
+  cp -R "$BIN_DIR/Daozai_Daozai.bundle" "$APP/Contents/Resources/Daozai_Daozai.bundle"
+else
+  echo "⚠︎ 没找到 Daozai_Daozai.bundle（岛仔表情序列图），这个版本岛仔会退回矢量表情"
+fi
+
 # 发布用：把 GitHub 仓库写进应用，装了这个版本的人打开就能自动检查更新（签名前写，签名后不能再改）。
 if [[ -n "${DAOZAI_UPDATE_REPO:-}" ]]; then
   /usr/libexec/PlistBuddy -c "Set :DaozaiUpdateRepo ${DAOZAI_UPDATE_REPO}" "$APP/Contents/Info.plist" 2>/dev/null \

@@ -3,7 +3,8 @@ import SwiftUI
 /// 岛仔的脸：两只胶囊眼睛，按状态换眼形、上下浮动、眨眼；听歌时张嘴唱、拿麦克风或冒音符，
 /// 犯困冒 z，开心冒小星星，喝水冒水滴，担心冒感叹号。
 /// 移植自岛仔 src/pet.rs 的矢量画法（坐标沿用原版：画布 46×28，眼睛在中线两侧 5.6、高 14.5）。
-/// 原版额外的十二组序列图表情没有搬过来，这里全部用矢量绘制。
+/// 日常待机、悬停、喝水满足、完成开心这几类会偶尔换成原版的十二组表情序列图（见 Pet/PetExpressions.swift），
+/// 播完自动切回矢量脸；专注、听歌、担心、犯困、睡着仍然只用矢量画法。
 struct PetView: View {
     @ObservedObject var pet: PetModel
     /// 画多高（宽度按 46:28 等比）。
@@ -18,7 +19,9 @@ struct PetView: View {
                 state: pet.state,
                 since: pet.since,
                 musicAge: pet.currentMusicAge(context.date),
-                reduced: reduced
+                reduced: reduced,
+                expressions: pet.expressions,
+                palette: IslandPalette.current
             )
             Canvas { canvas, size in
                 face.draw(in: &canvas, size: size, frame: frame)
@@ -60,6 +63,9 @@ final class PetFace: @unchecked Sendable {
         var since: Date
         var musicAge: Double
         var reduced: Bool
+        /// 当前播放到的表情序列图（和矢量表情互斥）。
+        var expressions: PetExpressionPlayer
+        var palette: IslandPalette
     }
 
     private var eyes = [PetEye.open(4.4), PetEye.open(4.4)]
@@ -67,6 +73,8 @@ final class PetFace: @unchecked Sendable {
     private var bob = 0.0
     private var last: Date?
     private var reduced = false
+    /// 上一帧的状态：刚从听歌切回醒着 / 好奇时，清一次表情轮换，避免接上听歌之前排队的那个。
+    private var previousState: PetState?
 
     static func approach(_ value: Double, _ goal: Double, _ rate: Double, _ dt: Double) -> Double {
         value + (goal - value) * (1 - exp(-rate * dt))
@@ -170,6 +178,12 @@ final class PetFace: @unchecked Sendable {
         let age = now.timeIntervalSince(frame.since)
         let musicAge = frame.musicAge
         reduced = frame.reduced
+        // 刚从听歌切回醒着 / 好奇：清一次表情轮换，不接上听歌之前排队的那个。
+        if previousState == .music, state == .awake || state == .curious {
+            frame.expressions.clear()
+        }
+        previousState = state
+        frame.expressions.step(state: state, dt: dt, visible: true, reduced: frame.reduced)
         let goal = Self.goal(state: state, age: age, musicAge: musicAge, t: t)
         // 听歌时眼形慢慢过渡，不跟着节拍乱跳。
         let eyeDt = state == .music ? dt * 0.2 : dt
@@ -186,6 +200,13 @@ final class PetFace: @unchecked Sendable {
         canvas.translateBy(x: (size.width - 46 * scale) / 2, y: (size.height - 28 * scale) / 2)
         canvas.scaleBy(x: scale, y: scale)
         let cx = 21.0
+
+        // 播放序列图表情时整张脸换成插画，不叠加矢量眼睛和下面的状态装饰。
+        if let expression = frame.expressions.current,
+           let image = PetExpressionImages.shared.frameImage(expression, frame: expression.frame(at: frame.expressions.currentTime), palette: frame.palette) {
+            canvas.draw(Image(decorative: image, scale: 1, orientation: .up), in: CGRect(x: cx - 24, y: 0, width: 48, height: 30))
+            return
+        }
 
         // 眼睛
         for (index, eye) in eyes.enumerated() {

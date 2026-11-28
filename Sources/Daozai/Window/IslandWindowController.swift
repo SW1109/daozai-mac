@@ -235,13 +235,14 @@ final class IslandWindowController {
             .sink { [weak self] _ in self?.placePanel() }
             .store(in: &cancellables)
 
-        // 外接屏胶囊换位置、开关像素偏移后重新摆放。
-        model.prefs.$pillHorizontalPosition
-            .dropFirst()
-            .removeDuplicates()
-            .receive(on: RunLoop.main)
-            .sink { [weak self] _ in self?.placePanel() }
-            .store(in: &cancellables)
+        // 外接屏胶囊换位置、开关像素偏移、改停靠边后重新摆放窗口。
+        Publishers.Merge(
+            model.prefs.$pillHorizontalPosition.dropFirst().removeDuplicates().map { _ in () },
+            model.prefs.$dockEdge.dropFirst().removeDuplicates().map { _ in () }
+        )
+        .receive(on: RunLoop.main)
+        .sink { [weak self] _ in self?.placePanel() }
+        .store(in: &cancellables)
         model.prefs.$oledShift
             .dropFirst()
             .removeDuplicates()
@@ -282,13 +283,14 @@ final class IslandWindowController {
             model.prefs.$clockSeconds.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.prefs.$clockPeriod.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.prefs.$clock12h.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$dockEdge.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.prefs.$skin.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.prefs.$residentBluetooth.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.weather.$snapshot.map { $0 == nil }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.bluetooth.$connected.map { $0.count }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.prefs.$wingDirection.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.prefs.$collapsedLyricsPlacement.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
-            model.prefs.$islandScale.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$islandSizePercent.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.performance.$latest.map { $0 != nil }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
             model.quota.$snapshots.map { $0.isEmpty }.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
         ])
@@ -351,8 +353,8 @@ final class IslandWindowController {
         let m = model.metrics
         let point = event.locationInWindow
         let halfW = m.bodySize.width / 2
-        let topY = Layout.canvas.height
-        let bottomY = topY - m.bodySize.height
+        let topY = model.dockMirrored ? m.bodySize.height : Layout.canvas.height
+        let bottomY = model.dockMirrored ? 0 : topY - m.bodySize.height
         guard abs(point.x - (Layout.canvas.width / 2 + m.centerOffsetX)) <= halfW,
               point.y >= bottomY, point.y <= topY else { return false }
 

@@ -525,13 +525,17 @@ final class IslandModel: ObservableObject {
         return (max(left, right) + 20 + 12).rounded(.up)
     }
 
+    /// 底部停靠时岛体的形状要垂直镜像（flare 挨着屏幕底边，圆角在上面）。
+    /// 有物理刘海的屏幕始终贴着刘海，不受这个设置影响。
+    var dockMirrored: Bool { !geometry.hasNotch && prefs.dockEdge == .bottom }
+
     private var baseMetrics: IslandMetrics {
         let notchWidth = geometry.notchSize.width
         let band = geometry.notchSize.height
         let maxWing = Layout.maxWing(notchWidth: notchWidth)
 
         if isOpen {
-            let f = prefs.islandScale.factor
+            let f = CGFloat(prefs.islandSizePercent) / 100
             let side = max((Layout.openSideRoom * f / 2).rounded(), headerSideWidth())
             let width = max((Layout.openMinWidth * f).rounded(), notchWidth + side * 2)
             return IslandMetrics(
@@ -640,15 +644,18 @@ final class IslandModel: ObservableObject {
         if fullscreenHidden && peek == nil { return .zero }
         let m = metrics
         let width = m.shapeWidth
+        // 底部停靠时岛体贴着画布下边（见 IslandRootView 的 dockMirrored 对齐），其余情况贴着上边。
+        let edgeY = dockMirrored ? canvas.minY : canvas.maxY - m.bodySize.height
         let rect = CGRect(
             x: canvas.midX + m.centerOffsetX - width / 2,
-            y: canvas.maxY - m.bodySize.height,
+            y: edgeY,
             width: width,
             height: m.bodySize.height
         )
         var result = isOpen ? rect.insetBy(dx: -8, dy: -10) : rect.insetBy(dx: -6, dy: -4)
         if isOpen, includeAnchor, let anchor = tapAnchor {
-            result = result.union(CGRect(x: canvas.midX + anchor.minX, y: canvas.maxY - anchor.height, width: anchor.width, height: anchor.height))
+            let anchorY = dockMirrored ? canvas.minY : canvas.maxY - anchor.height
+            result = result.union(CGRect(x: canvas.midX + anchor.minX, y: anchorY, width: anchor.width, height: anchor.height))
         }
         return result
     }
@@ -740,11 +747,13 @@ final class IslandModel: ObservableObject {
         let margin: CGFloat = 64
         let left = min(m.leftWing, margin)
         let right = min(m.rightWing, margin)
+        let height = m.band + Layout.hoverSwell + 6
+        let y = dockMirrored ? canvas.minY : canvas.maxY - height
         return CGRect(
             x: canvas.midX - m.notchWidth / 2 - left - 6,
-            y: canvas.maxY - m.band - Layout.hoverSwell - 6,
+            y: y,
             width: m.notchWidth + left + right + 12,
-            height: m.band + Layout.hoverSwell + 6
+            height: height
         )
     }
 

@@ -47,6 +47,10 @@ let package = Package(
             name: "Daozai",
             dependencies: appDependencies,
             path: "Sources/Daozai",
+            resources: [
+                // 岛仔表情序列图（assets/pet/expressions，MIT 许可随上游代码一起沿用）。
+                .copy("Assets/PetExpressions"),
+            ],
             swiftSettings: appSwiftSettings,
             linkerSettings: [
                 .linkedFramework("AppKit"),

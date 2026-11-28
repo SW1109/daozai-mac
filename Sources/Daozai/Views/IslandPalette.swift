@@ -12,8 +12,21 @@ struct IslandPalette: Equatable {
     /// 原来黑色的地方用的颜色。
     var paper: Color
     var inkNS: NSColor
+    var paperNS: NSColor
     /// 浅色底（奶油、毛玻璃·浅）。
     var light: Bool
+    /// 区分奶油、毛玻璃·浅这两款浅色皮肤（它们 `light` 都是 true 但纸色、墨色不同），
+    /// 表情序列图换色时用来分别缓存。
+    var cacheToken: String
+
+    /// 0–1 的 RGB 分量，供像素级换色用。
+    var paperComponents: (Double, Double, Double) { Self.components(paperNS) }
+    var inkComponents: (Double, Double, Double) { Self.components(inkNS) }
+
+    private static func components(_ color: NSColor) -> (Double, Double, Double) {
+        let converted = color.usingColorSpace(.deviceRGB) ?? color
+        return (Double(converted.redComponent), Double(converted.greenComponent), Double(converted.blueComponent))
+    }
 
     var scheme: ColorScheme { light ? .light : .dark }
 
@@ -25,14 +38,18 @@ struct IslandPalette: Equatable {
             // 奶油（参考 Oyen）：暖白底、深棕字。
             return IslandPalette(ink: Color(red: 46 / 255, green: 32 / 255, blue: 22 / 255),
                                  paper: Color(red: 1, green: 243 / 255, blue: 228 / 255),
-                                 inkNS: NSColor(srgbRed: 46 / 255, green: 32 / 255, blue: 22 / 255, alpha: 1), light: true)
+                                 inkNS: NSColor(srgbRed: 46 / 255, green: 32 / 255, blue: 22 / 255, alpha: 1),
+                                 paperNS: NSColor(srgbRed: 1, green: 243 / 255, blue: 228 / 255, alpha: 1),
+                                 light: true, cacheToken: "cream")
         case .glassLight:
             // 毛玻璃·浅：白色磨砂、近黑字。
             return IslandPalette(ink: Color(red: 22 / 255, green: 22 / 255, blue: 26 / 255),
                                  paper: .white,
-                                 inkNS: NSColor(srgbRed: 22 / 255, green: 22 / 255, blue: 26 / 255, alpha: 1), light: true)
+                                 inkNS: NSColor(srgbRed: 22 / 255, green: 22 / 255, blue: 26 / 255, alpha: 1),
+                                 paperNS: .white,
+                                 light: true, cacheToken: "glassLight")
         case .classicBlack, .darkGlass, .fluid:
-            return IslandPalette(ink: .white, paper: .black, inkNS: .white, light: false)
+            return IslandPalette(ink: .white, paper: .black, inkNS: .white, paperNS: .black, light: false, cacheToken: "dark")
         }
     }
 

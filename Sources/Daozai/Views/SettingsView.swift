@@ -211,7 +211,7 @@ struct SettingsView: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            SettingsSidebar(navigation: navigation)
+            SettingsSidebar(navigation: navigation, prefs: model.prefs)
                 .frame(width: 196)
             VStack(alignment: .leading, spacing: 0) {
                 Text(navigation.tab.title)
@@ -291,6 +291,15 @@ struct SettingsView: View {
 
 struct SettingsSidebar: View {
     @ObservedObject var navigation: SettingsNavigation
+    @ObservedObject var prefs: Preferences
+
+    /// 功能关着的时候可以顺手把入口也藏起来（见「页面管理」），藏起来的不在侧栏出现。
+    private var visibleFeatures: [SettingsNavigation.Tab] {
+        SettingsNavigation.Tab.features.filter { tab in
+            guard let page = tab.page else { return true }
+            return !prefs.isSettingsHidden(page)
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -300,8 +309,11 @@ struct SettingsSidebar: View {
                 VStack(alignment: .leading, spacing: 2) {
                     groupLabel("岛仔")
                     ForEach(SettingsNavigation.Tab.island) { row($0) }
-                    groupLabel("功能").padding(.top, 8)
-                    ForEach(SettingsNavigation.Tab.features) { row($0) }
+                    let features = visibleFeatures
+                    if !features.isEmpty {
+                        groupLabel("功能").padding(.top, 8)
+                        ForEach(features) { row($0) }
+                    }
                 }
             }
             Rectangle()
@@ -394,6 +406,15 @@ struct SettingsFeatureHeader: View {
             }
             if !on {
                 SettingsHint("「\(page.title)」页已在岛上隐藏；后台的提醒和刷新照常工作。可以在「页面管理」里调整顺序和显隐。", color: SettingsPalette.warning)
+            }
+            if prefs.isSettingsHidden(page) {
+                HStack {
+                    SettingsHint("这一页的入口已经从设置侧栏和页面管理里藏起来了，现在是直接打开看到的。", color: SettingsPalette.warning)
+                    Button("显示入口") {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { prefs.setSettingsHidden(page, hidden: false) }
+                    }
+                    .fixedSize()
+                }
             }
         }
         .padding(.bottom, 4)
@@ -557,9 +578,19 @@ struct AppearanceSettings: View {
 
             SettingsSection("大小") {
                 SettingsRow("展开大小") {
-                    SettingsSegmented(selection: $prefs.islandScale, options: IslandScale.allCases.map { ($0, $0.title) })
+                    HStack(spacing: 10) {
+                        Slider(value: Binding(
+                            get: { Double(prefs.islandSizePercent) },
+                            set: { prefs.islandSizePercent = Int(($0 / 5).rounded()) * 5 }
+                        ), in: 80...140, step: 5)
+                        Text("\(prefs.islandSizePercent)%")
+                            .font(.system(size: 12))
+                            .monospacedDigit()
+                            .foregroundStyle(SettingsPalette.secondary)
+                            .frame(width: 42, alignment: .trailing)
+                    }
                 }
-                SettingsHint("收起时始终严丝合缝地贴着刘海，这里只调整展开后的面板。")
+                SettingsHint("收起时始终严丝合缝地贴着刘海或边缘，这里只调整展开后的面板，80%–140%。")
             }
 
             SettingsSection("设置窗口") {
@@ -735,14 +766,19 @@ struct PositionSettings: View {
                     }
                 }
                 if !model.geometry.hasNotch {
-                    SettingsRow("胶囊位置") {
-                        SettingsSegmented(selection: $prefs.pillHorizontalPosition, options: [(.center, "顶部居中"), (.left, "顶部偏左")])
+                    SettingsRow("停靠边") {
+                        SettingsSegmented(selection: $prefs.dockEdge, options: DockEdge.allCases.map { ($0, $0.title) })
                     }
-                }
-                if !model.geometry.hasNotch {
+                    if prefs.dockEdge == .top {
+                        SettingsRow("胶囊位置") {
+                            SettingsSegmented(selection: $prefs.pillHorizontalPosition, options: [(.center, "顶部居中"), (.left, "顶部偏左")])
+                        }
+                    }
                     SettingToggle("OLED 像素偏移", detail: "外接 OLED 显示器用：收起静止时胶囊每 45 秒左右挪 1 像素（最多 3 像素），减轻长时间显示留下的残影", isOn: $prefs.oledShift)
+                    SettingsHint("刘海屏上岛体始终对准刘海，停靠边固定在顶部。外接屏上是悬浮胶囊，可以贴顶部或底部；贴底部时注意别和 Dock 重叠。左右两侧停靠还没做。")
+                } else {
+                    SettingsHint("小岛贴着刘海，只能在顶部。")
                 }
-                SettingsHint("小岛只停靠在屏幕顶部。刘海屏上岛体始终对准刘海；外接屏上是悬浮胶囊，可以放到偏左的位置避开右边的状态栏图标。")
             }
 
             SettingsSection("收起时") {
@@ -968,6 +1004,7 @@ struct PagesSettings: View {
                 ForEach(ordered) { page in
                     let index = ordered.firstIndex(of: page) ?? 0
                     let isOn = prefs.isPageEnabled(page)
+                    let hidden = prefs.isSettingsHidden(page)
                     if index > 0 { SettingsDivider() }
                     HStack(spacing: 10) {
                         SettingsIconTile(symbol: page.symbol, color: page.settingsColor, size: 24)
@@ -990,6 +1027,14 @@ struct PagesSettings: View {
                         }
                         .buttonStyle(.borderless)
                         .disabled(index == ordered.count - 1)
+                        Button(hidden ? "显示入口" : (isOn ? "关闭并隐藏" : "隐藏入口")) {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { prefs.setSettingsHidden(page, hidden: !hidden) }
+                        }
+                        .buttonStyle(.borderless)
+                        .font(.system(size: 11.5))
+                        .disabled(!hidden && isOn && enabledCount <= 1)
+                        .help(hidden ? "在设置侧栏和这里恢复这一页的入口" : "从设置侧栏和这里藏起这一页，仍可以回到这里点「显示入口」找回")
+                        .frame(width: 70)
                         SettingsSwitch(isOn: Binding(
                             get: { isOn },
                             set: { prefs.setPage(page, enabled: $0) }
@@ -998,7 +1043,7 @@ struct PagesSettings: View {
                 }
             }
             HStack {
-                SettingsHint("顺序就是岛上切换条的顺序。隐藏页面只是不在岛上显示，提醒和后台刷新照常工作；至少要保留一个页面。")
+                SettingsHint("顺序就是岛上切换条的顺序。隐藏页面只是不在岛上显示，提醒和后台刷新照常工作；至少要保留一个页面。「关闭并隐藏」还会把这一页的设置入口从侧栏和这里藏起来，点「显示入口」随时找回。")
                 Button("恢复默认") {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) { prefs.resetPages() }
                 }

@@ -684,6 +684,101 @@ enum SelfTest {
             check("和风数据解析（\(error)）", false)
         }
 
+        print("▸ 岛仔表情序列图")
+        do {
+            // 日常待机：足够多轮后，应该覆盖轮换池里的全部 8 种表情。
+            let player = PetExpressionPlayer()
+            var seen = Set<Int>()
+            for _ in 0..<10 {
+                player.clear()
+                var steps = 0
+                while player.current == nil, steps < 500 {
+                    player.step(state: .awake, dt: 0.1, visible: true, reduced: false)
+                    steps += 1
+                }
+                if let current = player.current { seen.insert(current.rawValue) }
+                var settle = 0
+                while player.current != nil, settle < 200 {
+                    player.step(state: .awake, dt: 0.1, visible: true, reduced: false)
+                    settle += 1
+                }
+                check("日常表情按时结束", player.current == nil)
+            }
+            let awakePool = Set([PetExpression.scan, .delighted, .peek, .smug, .search, .giggle, .praised, .shyPeek].map { $0.rawValue })
+            check("日常待机覆盖轮换池", seen == awakePool)
+
+            // 悬停：18 秒内只触发一次。
+            player.clear()
+            player.step(state: .curious, dt: 0.1, visible: true, reduced: false)
+            let first = player.current
+            check("悬停触发一个撒娇表情", first != nil)
+            for _ in 0..<170 { player.step(state: .curious, dt: 0.1, visible: true, reduced: false) }
+            player.step(state: .awake, dt: 0.1, visible: true, reduced: false)
+            player.step(state: .curious, dt: 0.1, visible: true, reduced: false)
+            check("冷却时间内不重播互动表情", player.current == nil)
+
+            // 减弱动态效果时，日常待机保持安静。
+            let quiet = PetExpressionPlayer()
+            var staysNil = true
+            for _ in 0..<400 {
+                quiet.step(state: .awake, dt: 0.1, visible: true, reduced: true)
+                if quiet.current != nil { staysNil = false; break }
+            }
+            check("系统关闭动画时日常待机保持安静", staysNil)
+
+            // 不在前台（visible=false）时整段暂停，不计时。
+            let hidden = PetExpressionPlayer()
+            hidden.react(.happy)
+            let beforeTime = hidden.currentTime
+            hidden.step(state: .happy, dt: 30.0, visible: false, reduced: false)
+            check("不可见时表情暂停计时", hidden.currentTime == beforeTime)
+            hidden.step(state: .happy, dt: 1.0, visible: true, reduced: false)
+            check("恢复可见后正常计时", hidden.currentTime > beforeTime)
+
+            // 专注、听歌、担心、睡着等状态下不播放表情序列图（矢量表情优先）。
+            for state in [PetState.focused, .music, .worried, .waking, .dozing, .sleeping] {
+                let other = PetExpressionPlayer()
+                other.play(.wink)
+                other.step(state: state, dt: 0.1, visible: true, reduced: false)
+                check("「\(state.title)」状态下不播放表情序列图", other.current == nil)
+            }
+
+            // 素材：12 张序列图都能解出单帧，裁出来的尺寸是整张宽、1/16 高；首帧为 0、末帧为 15。
+            for expression in PetExpression.allCases {
+                check("「\(expression.assetName)」首帧编号", expression.frame(at: 0) == 0)
+                check("「\(expression.assetName)」末帧编号", expression.frame(at: expression.duration) == 15)
+                if let darkFrame = PetExpressionImages.shared.frameImage(expression, frame: 0, palette: .for(.classicBlack)) {
+                    check("「\(expression.assetName)」能解出单帧（深色皮肤）", darkFrame.width > 0 && darkFrame.height > 0)
+                    if let lightFrame = PetExpressionImages.shared.frameImage(expression, frame: 0, palette: .for(.cream)) {
+                        check("「\(expression.assetName)」浅色皮肤换色后尺寸不变", lightFrame.width == darkFrame.width && lightFrame.height == darkFrame.height)
+                    } else {
+                        check("「\(expression.assetName)」浅色皮肤能换色", false)
+                    }
+                } else {
+                    check("「\(expression.assetName)」能解出单帧（深色皮肤）", false)
+                }
+            }
+        }
+
+        print("▸ 隐藏设置入口")
+        do {
+            let prefs = Preferences(defaults: UserDefaults(suiteName: "daozai-selftest-hidden-\(UUID().uuidString)")!)
+            check("默认都不隐藏", !prefs.isSettingsHidden(.weather) && !prefs.isSettingsHidden(.mail))
+            prefs.setSettingsHidden(.weather, hidden: true)
+            check("隐藏时顺手关闭功能", prefs.isSettingsHidden(.weather) && !prefs.isPageEnabled(.weather))
+            prefs.setPage(.weather, enabled: true)
+            check("重新打开功能后入口自动恢复", !prefs.isSettingsHidden(.weather))
+            // 只剩最后一页时不能再隐藏（会连带关闭，导致展开后空白）。
+            for page in IslandPage.allCases where page != .today { prefs.setPage(page, enabled: false) }
+            check("只剩一页时，隐藏它不会生效", prefs.enabledPages == [.today])
+            prefs.setSettingsHidden(.today, hidden: true)
+            check("隐藏最后一页不生效，仍然开着", prefs.isPageEnabled(.today) && !prefs.isSettingsHidden(.today))
+        }
+
+        print("▸ 展开大小与停靠边")
+        check("旧的三档设置换算成百分比", LegacyIslandScaleForTest.compact == 90 && LegacyIslandScaleForTest.standard == 100 && LegacyIslandScaleForTest.spacious == 110)
+        check("停靠边选项", DockEdge.allCases.count == 2 && DockEdge.allCases.contains(.top) && DockEdge.allCases.contains(.bottom))
+
         print("▸ 自动更新")
         check("版本比较", Updater.compare("0.15.0", "0.14.9") == .orderedDescending && Updater.compare("v1.0", "1.0.0") == .orderedSame
               && Updater.compare("1.0.0-beta", "1.0.0") == .orderedAscending && Updater.compare("0.9.0", "0.10.0") == .orderedAscending)
@@ -831,6 +926,15 @@ enum SelfTest {
         check("移动后的新 UID", IMAPConnection.copyUID("* OK [COPYUID 38505 304 3956] Done") == 3956
               && IMAPConnection.copyUID("D003 OK [COPYUID 1 2:3 7:8] Done") == nil && IMAPConnection.copyUID("D003 OK Done") == nil)
         check("回收站显示名", MailOps.displayName("[Gmail]/Trash") == "Trash" && MailOps.displayName("&XfJSIJZk-") == "已删除")
+
+        print("▸ 底部停靠镶像")
+        do {
+            let rows = IslandShape.sections(body: CGRect(x: 0, y: 0, width: 200, height: 40), flare: 10, flareHeight: 6, radius: 18)
+            let mirrored = rows.map { IslandShape.Row(y: 0 + 40 - $0.y, left: $0.left, right: $0.right) }.reversed()
+            check("镶像后 y 坐标在原范围内、左右不变", mirrored.allSatisfy { $0.y >= 0 && $0.y <= 40 }
+                  && Set(rows.map { $0.left }) == Set(mirrored.map { $0.left }))
+            check("镶像后首行是原来贴边最宽的那一行", mirrored.first?.right == rows.last?.right)
+        }
 
         print("▸ 胶囊形状")
         do {
