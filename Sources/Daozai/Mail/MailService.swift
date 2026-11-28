@@ -8,6 +8,8 @@ struct MailItem: Identifiable, Equatable {
     var from: String
     var subject: String
     var date: Date
+    /// IMAP 没给出可解析的收信时间时，展示仍可回退，日期筛选不能用回退值。
+    var hasReceivedDate = true
     var code: String?
     var summary: String
     /// 完整正文（纯文本，最多 2 万字），只在内存里，不写入磁盘。
@@ -59,7 +61,13 @@ enum MailStatus: Equatable {
 /// 流程与岛仔 mail.rs 一致：只读打开收件箱、启动时静默读最近几封、之后只处理新到的；正文只在内存里解析。
 @MainActor
 final class MailService: ObservableObject {
-    @Published private(set) var accounts: [MailAccount] = MailAccountStore.load()
+    @Published private(set) var accounts: [MailAccount] = MailAccountStore.load() {
+        didSet {
+            if let id = accountFilter, !enabledAccounts.contains(where: { $0.id == id }) {
+                accountFilter = nil
+            }
+        }
+    }
     @Published private(set) var statuses: [String: MailStatus] = [:]
     @Published private(set) var recent: [MailItem] = []
 
@@ -85,6 +93,8 @@ final class MailService: ObservableObject {
     }
     /// 只看未读。
     @Published var unreadOnly = false
+    @Published var accountFilter: String?
+    @Published var receivedSince: Date?
     /// 同步模式下从服务器读来的回收站。
     @Published private(set) var serverTrash: [MailItem] = []
     @Published private(set) var loadingTrash = false
@@ -114,10 +124,18 @@ final class MailService: ObservableObject {
         syncToServer() ? serverTrash : recent.filter { localTrashIDs.contains($0.id) }
     }
 
+    var enabledAccounts: [MailAccount] { accounts.filter { $0.enabled } }
+
+    func matchesViewFilter(_ item: MailItem, calendar: Calendar = .current) -> Bool {
+        if let accountFilter, item.accountID != accountFilter { return false }
+        guard let receivedSince else { return true }
+        return item.hasReceivedDate && item.date >= calendar.startOfDay(for: receivedSince)
+    }
+
     /// 「邮件」页现在要列出的邮件。
     var visible: [MailItem] {
         let list = showTrash ? trashItems : inbox
-        return unreadOnly ? list.filter { isUnread($0) } : list
+        return list.filter { matchesViewFilter($0) && (!unreadOnly || isUnread($0)) }
     }
 
     func isUnread(_ item: MailItem) -> Bool {
@@ -128,13 +146,29 @@ final class MailService: ObservableObject {
         return !item.serverSeen
     }
 
-    var unreadCount: Int { inbox.filter { isUnread($0) }.count }
+    var unreadCount: Int { inbox.filter { matchesViewFilter($0) && isUnread($0) }.count }
+
+    private var bulkReadAccount: String? {
+        guard !showTrash, receivedSince == nil else { return nil }
+        let enabled = enabledAccounts
+        if let accountFilter { return enabled.first { $0.id == accountFilter }?.id }
+        return enabled.count == 1 ? enabled.first?.id : nil
+    }
+
+    var canMarkAllRead: Bool {
+        guard let account = bulkReadAccount else { return false }
+        return inbox.contains { $0.accountID == account && isUnread($0) }
+    }
 
     func markRead(_ item: MailItem) { setRead([item], true) }
 
     func markUnread(_ item: MailItem) { setRead([item], false) }
 
-    func markAllRead() { setRead(inbox.filter { isUnread($0) }, true) }
+    func markAllRead() {
+        // 同步模式会写入邮箱。即使入口状态刚变化，写操作也要重新检查范围。
+        guard let account = bulkReadAccount else { return }
+        setRead(inbox.filter { $0.accountID == account && isUnread($0) }, true)
+    }
 
     func toggleRead(_ item: MailItem) { setRead([item], isUnread(item)) }
 
@@ -658,6 +692,7 @@ struct MailWorker: Sendable {
             serverSeen: message.seen
         )
         item.validity = validity
+        item.hasReceivedDate = message.date != nil
         item.inTrash = inTrash
         item.arrivedNew = arrivedNew
         item.codeLifetime = code.flatMap { MailPrivacy.explicitLifetime(subject: subject, body: body, code: $0) }

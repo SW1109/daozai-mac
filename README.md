@@ -1,12 +1,102 @@
-<img src="docs/assets/daozai-icon.png" width="88" height="88" alt="岛仔应用图标">
+<p align="center"><img src="docs/assets/daozai-icon.png" width="88" height="88" alt="岛仔应用图标"></p>
 
-# 岛仔 macOS 版 · Daozai for Mac
+<h1 align="center">岛仔 macOS 版 · Daozai for Mac</h1>
 
-**MacBook 刘海上的灵动岛。** 鼠标靠近就能展开，看同步歌词、天气、日程和 AI 额度，或一键复制验证码。无刘海屏幕上会显示为悬浮胶囊。
+<p align="center"><strong>MacBook 刘海上的灵动岛</strong></p>
 
-[**下载最新版**](https://github.com/SW1109/daozai-mac/releases/latest) · [版本对比](#版本对比) · [更新记录](CHANGELOG.md) · [从源码编译](#2-编译运行)
+<p align="center">平时贴着刘海，鼠标靠近就展开。听歌、看日程、复制验证码，一抬眼就能看到。</p>
 
-适用于搭载 Apple 芯片且运行 macOS 14 或更新版本的 Mac。使用 SwiftUI 编写，基于 MIT 许可的 Windows 版制作，是社区移植项目。[岛仔 Windows 原版](https://github.com/Renly1994/xiaotang-daozai)
+<p align="center">
+  <a href="https://github.com/SW1109/daozai-mac/releases/latest"><strong>下载 Mac 版</strong></a> ·
+  <a href="#功能预览">功能预览</a> ·
+  <a href="#版本对比">版本对比</a> ·
+  <a href="CHANGELOG.md">更新记录</a> ·
+  <a href="https://github.com/SW1109/daozai-mac/issues">反馈问题</a>
+</p>
+
+<p align="center">Apple 芯片 · macOS 14+ · SwiftUI 原生社区移植</p>
+
+![岛仔 Mac 音乐页，左侧控制播放，右侧滚动显示同步歌词](docs/assets/gallery/music.webp)
+
+## 功能预览
+
+下图来自 Mac 版界面，邮件、歌词、账号和系统读数均为演示数据。
+
+### 邮件与验证码
+
+在刘海展开邮件、查看未读和回收站，验证码可以点按复制。开发版增加邮箱和起始日期筛选，可与「只看未读」同时使用，筛选范围为已加载的邮件。
+
+![邮件页选择 studio@example.com 并应用起始日期筛选，列表显示该邮箱的邮件](docs/assets/gallery/mail.webp)
+
+<details>
+<summary>查看验证码与消息提醒</summary>
+
+<p align="center">
+  <img src="docs/assets/gallery/codes.webp" width="390" alt="验证码页显示邮件和短信验证码，可点按复制">
+  <img src="docs/assets/gallery/messages.webp" width="390" alt="消息页列出微信和飞书的 Dock 未读数量">
+</p>
+
+</details>
+
+### 五款皮肤与两种岛形
+
+经典、奶油、毛玻璃浅色与深色、悬浮云。岛体可在刘海形与胶囊形之间切换，无刘海屏幕也能使用。
+
+<p align="center">
+  <img src="docs/assets/gallery/skin-cream.webp" width="390" alt="奶油皮肤，暖白背景与深棕文字">
+  <img src="docs/assets/gallery/skin-fluid.webp" width="390" alt="悬浮云皮肤，半透明背景与封面氛围光">
+</p>
+
+<details>
+<summary>查看经典和两款毛玻璃皮肤</summary>
+
+<p align="center">
+  <img src="docs/assets/gallery/skin-classicBlack.webp" width="390" alt="经典皮肤，黑色岛体与白色文字">
+  <img src="docs/assets/gallery/skin-glassLight.webp" width="390" alt="浅色毛玻璃皮肤">
+  <img src="docs/assets/gallery/skin-darkGlass.webp" width="390" alt="深色毛玻璃皮肤">
+</p>
+
+</details>
+
+### 日程与专注
+
+日历、待办和番茄计时都可以在岛上操作。置物架留住临时文件，剪贴板历史可固定常用文字。
+
+<p align="center">
+  <img src="docs/assets/gallery/agenda.webp" width="390" alt="日程页左侧是月历，右侧是当天的会议和日程">
+  <img src="docs/assets/gallery/focus.webp" width="390" alt="专注页显示番茄计时和当天完成次数">
+</p>
+
+<details>
+<summary>查看待办、健康提醒和置物架</summary>
+
+<p align="center">
+  <img src="docs/assets/gallery/todo.webp" width="390" alt="待办页显示完成进度和任务清单">
+  <img src="docs/assets/gallery/health.webp" width="390" alt="健康页显示当天饮水量和每小时记录">
+  <img src="docs/assets/gallery/shelf.webp" width="390" alt="文件置物架及剪贴板历史切换入口">
+</p>
+
+</details>
+
+### 一眼看状态
+
+天气、蓝牙电量、系统性能和 AI 额度各有专页。常用信息可以放在收起的岛体旁，点按进入对应页面。
+
+<p align="center">
+  <img src="docs/assets/gallery/weather.webp" width="390" alt="天气页显示实况、日出日落和七日预报">
+  <img src="docs/assets/gallery/performance.webp" width="390" alt="性能页显示 CPU、内存、网络和磁盘的读数与曲线">
+</p>
+
+<details>
+<summary>查看无线设备、AI 额度和今日页</summary>
+
+<p align="center">
+  <img src="docs/assets/gallery/devices.webp" width="390" alt="无线设备页显示耳机、键盘与触控板电量">
+  <img src="docs/assets/gallery/quota.webp" width="390" alt="AI 额度页显示 Codex 周期额度和 DeepSeek 余额">
+  <img src="docs/assets/gallery/today.webp" width="390" alt="今日页集中显示时间、天气、电量和下一项日程">
+</p>
+
+</details>
 
 ## 下载安装
 
@@ -25,6 +115,10 @@
 | 验证码与日历邀请 | 识别并复制邮件验证码 | 验证码可定时遮挡，`.ics` 邀请可一键加入系统日历 |
 
 v0.18.0 汇集了 v0.16.0 和 v0.17.0 的功能，两者的变更记录可在更新日志查看。[v0.18.0 发布说明](https://github.com/SW1109/daozai-mac/releases/tag/v0.18.0) · [v0.15.0 → v0.18.0 源码差异](https://github.com/SW1109/daozai-mac/compare/v0.15.0...v0.18.0)
+
+## 开发与实现
+
+基于 MIT 许可的 [岛仔 Windows 原版](https://github.com/Renly1994/xiaotang-daozai)移植。开发者可查看[从源码编译](#2-编译运行)、[功能权限](#3-权限)和[与原版的对应关系](#7-与岛仔-windows-版的对应关系)。
 
 ## 1. 准备环境
 

@@ -2,7 +2,7 @@ import AppKit
 import Combine
 import SwiftUI
 
-/// 展开后的「邮件」页：最近收到的邮件（所有邮箱合在一起），未读带蓝点，带验证码的可以直接复制；点一封打开阅读窗口。
+/// 展开后的「邮件」页：可按邮箱和收信日期筛选最近的邮件，点一封打开阅读窗口。
 /// 右键一封邮件可以标为已读 / 未读、移到回收站；「回收站」里可以恢复。
 struct MailPage: View {
     @ObservedObject var mail: MailService
@@ -34,6 +34,7 @@ struct MailPage: View {
         } else {
             VStack(alignment: .leading, spacing: 5) {
                 header
+                filters
                 list
             }
             .foregroundStyle(Color.ink)
@@ -86,7 +87,7 @@ struct MailPage: View {
                 .buttonStyle(.plain)
                 .disabled(mail.loadingTrash)
                 .help("刷新回收站")
-            } else if unread > 0 && !mail.showTrash {
+            } else if mail.canMarkAllRead {
                 Button("全部已读") {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { mail.markAllRead() }
                 }
@@ -95,10 +96,72 @@ struct MailPage: View {
                 .padding(.horizontal, 8)
                 .frame(height: 20)
                 .background(Capsule().fill(Color.ink.opacity(0.1)))
+                .help("将当前邮箱中已加载的未读邮件标为已读")
                 .transition(.opacity)
             }
         }
         .animation(.easeOut(duration: 0.2), value: mail.unreadCount)
+    }
+
+    private var filters: some View {
+        HStack(spacing: 8) {
+            if mail.enabledAccounts.count > 1 {
+                Menu {
+                    Picker("邮箱", selection: $mail.accountFilter) {
+                        Text("全部邮箱").tag(String?.none)
+                        ForEach(mail.enabledAccounts) { account in
+                            Text(account.email).tag(Optional(account.id))
+                        }
+                    }
+                } label: {
+                    Label(mail.enabledAccounts.first { $0.id == mail.accountFilter }?.email ?? "全部邮箱", systemImage: "tray")
+                        .lineLimit(1)
+                }
+                .menuStyle(.borderlessButton)
+                .accessibilityLabel("筛选邮箱")
+                .fixedSize(horizontal: false, vertical: true)
+            }
+            Menu {
+                Button("不限日期") { mail.receivedSince = nil }
+                Button("今天起") { mail.receivedSince = clock.now }
+                Button("最近 7 天") {
+                    mail.receivedSince = Calendar.current.date(byAdding: .day, value: -6, to: clock.now)
+                }
+                if mail.receivedSince == nil {
+                    Button("指定起始日期…") { mail.receivedSince = clock.now }
+                }
+            } label: {
+                Label(mail.receivedSince == nil ? "不限日期" : "起始日期", systemImage: "calendar")
+            }
+            .menuStyle(.borderlessButton)
+            .accessibilityLabel("筛选收信日期")
+            .fixedSize()
+
+            if mail.receivedSince != nil {
+                DatePicker("起始日期", selection: Binding(
+                    get: { mail.receivedSince ?? clock.now },
+                    set: { mail.receivedSince = $0 }
+                ), displayedComponents: .date)
+                .datePickerStyle(.field)
+                .labelsHidden()
+                .fixedSize()
+            }
+            Spacer(minLength: 0)
+            if mail.accountFilter != nil || mail.receivedSince != nil {
+                Button {
+                    mail.accountFilter = nil
+                    mail.receivedSince = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Color.ink.opacity(0.55))
+                .accessibilityLabel("清除邮箱和日期筛选")
+                .help("清除筛选")
+            }
+        }
+        .font(.system(size: 10.5, weight: .medium))
+        .help("筛选已加载的最近邮件")
     }
 
     private func tab(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -116,7 +179,9 @@ struct MailPage: View {
     @ViewBuilder
     private var list: some View {
         let items = mail.visible
-        if mail.recent.isEmpty && !mail.showTrash {
+        if mail.recent.isEmpty && !mail.showTrash && mail.enabledAccounts.contains(where: {
+            mail.statuses[$0.id] == nil || mail.statuses[$0.id] == .connecting
+        }) {
             VStack(spacing: 4) {
                 ProgressView().controlSize(.small)
                 Text("正在读取最近的邮件…")
@@ -171,6 +236,9 @@ struct MailPage: View {
     }
 
     private var emptyText: String {
+        if mail.accountFilter != nil || mail.receivedSince != nil {
+            return "已加载的邮件中没有符合筛选条件的结果"
+        }
         if mail.showTrash {
             return mail.syncToServer() ? "回收站是空的" : "本机回收站是空的\n右键邮件可以移到这里"
         }
