@@ -11,6 +11,7 @@ enum IslandMenu {
 
 struct IslandContextMenu: View {
     @ObservedObject var model: IslandModel
+    @ObservedObject var prefs: Preferences
 
     var body: some View {
         Button("岛仔设置…") { IslandMenu.openSettings(for: nil) }
@@ -31,6 +32,10 @@ struct IslandContextMenu: View {
                 Button("「\(tab.title)」设置…") { IslandMenu.openSettings(for: model.page) }
             }
             Button(model.isPinnedOpen ? "取消保持展开" : "保持展开") { model.togglePinnedOpen() }
+        }
+        Menu("窗口避让") {
+            Toggle("全屏时避让", isOn: $prefs.hideInFullscreen)
+            Toggle("窗口重叠时避让", isOn: $prefs.avoidOverlappingWindows)
         }
         Divider()
         Button("退出岛仔") { NSApp.terminate(nil) }

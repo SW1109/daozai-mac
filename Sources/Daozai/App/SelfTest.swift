@@ -511,7 +511,11 @@ enum SelfTest {
         if let testDefaults = UserDefaults(suiteName: suite) {
             defer { testDefaults.removePersistentDomain(forName: suite) }
             let prefs = Preferences(defaults: testDefaults)
-            check("新设置默认胶囊与窗口避让", prefs.islandOutline == .pill && prefs.avoidOverlappingWindows)
+            check("默认胶囊，只在全屏时避让", prefs.islandOutline == .pill && prefs.hideInFullscreen && !prefs.avoidOverlappingWindows)
+            prefs.hideInFullscreen = false
+            prefs.avoidOverlappingWindows = true
+            let savedAvoidance = Preferences(defaults: testDefaults)
+            check("全屏和普通窗口避让独立保存", !savedAvoidance.hideInFullscreen && savedAvoidance.avoidOverlappingWindows)
             prefs.islandOutline = .notch
             check("保留已保存的岛体形状", Preferences(defaults: testDefaults).islandOutline == .notch)
             check("默认启用全部 \(IslandPage.allCases.count) 个页面", prefs.enabledPages == IslandPage.allCases)

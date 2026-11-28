@@ -522,7 +522,7 @@ struct GeneralSettings: View {
                               detail: "当前前台应用：\(model.frontmostFullscreen ? "全屏" : "未全屏")。隐藏后不挡全屏应用顶部的工具栏，验证码和日程提醒仍会弹出。",
                               isOn: $prefs.hideInFullscreen)
                 SettingsDivider()
-                SettingToggle("窗口重叠时自动避让", detail: "前台窗口挡住小岛的展开区域时，小岛收成细条，点按细条可展开。验证码和日程提醒仍会出现。",
+                SettingToggle("窗口重叠时避让", detail: "开启后，前台窗口挡住小岛的展开区域时，小岛收成细条。点按细条可展开，也可从菜单栏胶囊图标随时切换。",
                               isOn: $prefs.avoidOverlappingWindows)
             }
 

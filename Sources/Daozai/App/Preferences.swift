@@ -527,7 +527,7 @@ final class Preferences: ObservableObject {
         hiddenSettingsPages = defaults.stringArray(forKey: Keys.hiddenSettingsPages) ?? []
         calendarReminders = defaults.object(forKey: Keys.calendarReminders) as? Bool ?? true
         hideInFullscreen = defaults.object(forKey: Keys.hideInFullscreen) as? Bool ?? true
-        avoidOverlappingWindows = defaults.object(forKey: Keys.avoidOverlappingWindows) as? Bool ?? true
+        avoidOverlappingWindows = defaults.bool(forKey: Keys.avoidOverlappingWindows)
         peekOnBluetoothConnect = defaults.object(forKey: Keys.peekOnBluetoothConnect) as? Bool ?? true
         peekOnBluetoothDisconnect = defaults.object(forKey: Keys.peekOnBluetoothDisconnect) as? Bool ?? true
         bluetoothLowBattery = defaults.object(forKey: Keys.bluetoothLowBattery) as? Int ?? 20

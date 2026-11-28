@@ -92,6 +92,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let pages = NSMenuItem(title: pageShortcuts.title, action: nil, keyEquivalent: "")
         pages.submenu = pageShortcuts
         menu.addItem(pages)
+        let avoidance = NSMenuItem(title: "窗口避让", action: nil, keyEquivalent: "")
+        let avoidanceMenu = NSMenu(title: avoidance.title)
+        avoidanceMenu.addItem(menuItem("全屏时避让", #selector(toggleFullscreenAvoidance)))
+        avoidanceMenu.addItem(menuItem("窗口重叠时避让", #selector(toggleWindowAvoidance)))
+        avoidance.submenu = avoidanceMenu
+        menu.addItem(avoidance)
         menu.addItem(menuItem("收起时显示两侧翅膀", #selector(toggleCollapsedWings)))
         menu.addItem(menuItem("设置…", #selector(openSettings), key: ","))
         menu.addItem(.separator())
@@ -122,6 +128,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(toggleCollapsedWings) {
             menuItem.state = model.prefs.showCollapsedWings ? .on : .off
+        } else if menuItem.action == #selector(toggleFullscreenAvoidance) {
+            menuItem.state = model.prefs.hideInFullscreen ? .on : .off
+        } else if menuItem.action == #selector(toggleWindowAvoidance) {
+            menuItem.state = model.prefs.avoidOverlappingWindows ? .on : .off
         }
         return true
     }
@@ -139,6 +149,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     @objc private func toggleCollapsedWings() {
         model.prefs.showCollapsedWings.toggle()
+    }
+
+    @objc private func toggleFullscreenAvoidance() {
+        model.prefs.hideInFullscreen.toggle()
+    }
+
+    @objc private func toggleWindowAvoidance() {
+        model.prefs.avoidOverlappingWindows.toggle()
     }
 
     @objc private func openSettings() {

@@ -24,7 +24,7 @@ struct IslandRootView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("展开已避让的小岛")
                 .help("窗口与小岛重叠 · 点按展开")
-                .contextMenu { IslandContextMenu(model: model) }
+                .contextMenu { IslandContextMenu(model: model, prefs: prefs) }
                 .padding(.top, model.geometry.hasNotch ? model.geometry.notchSize.height : 0)
                 .transition(.opacity)
             } else {
@@ -62,7 +62,7 @@ struct IslandRootView: View {
                 .clipShape(IslandShape(flare: 0, flareHeight: 0.5, radius: metrics.radius, topLeft: metrics.topLeft, topRight: metrics.topRight,
                                        mirrorVertically: model.dockMirrored))
                 .contentShape(Rectangle())
-                .contextMenu { IslandContextMenu(model: model) }
+                .contextMenu { IslandContextMenu(model: model, prefs: prefs) }
         }
     }
 
