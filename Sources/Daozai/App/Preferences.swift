@@ -415,6 +415,10 @@ final class Preferences: ObservableObject {
     @Published var bluetoothLowBattery: Int {
         didSet { defaults.set(bluetoothLowBattery, forKey: Keys.bluetoothLowBattery) }
     }
+    /// 在「设备」页检测并显示 2.4G 无线接收器与外接有线鼠标/键盘。
+    @Published var detectExternalPeripherals: Bool {
+        didSet { defaults.set(detectExternalPeripherals, forKey: Keys.detectExternalPeripherals) }
+    }
     /// 前台应用全屏时隐藏小岛（验证码和日程提醒照常弹出）。
     @Published var hideInFullscreen: Bool {
         didSet { defaults.set(hideInFullscreen, forKey: Keys.hideInFullscreen) }
@@ -492,6 +496,7 @@ final class Preferences: ObservableObject {
         static let peekOnBluetoothConnect = "peekOnBluetoothConnect"
         static let peekOnBluetoothDisconnect = "peekOnBluetoothDisconnect"
         static let bluetoothLowBattery = "bluetoothLowBattery"
+        static let detectExternalPeripherals = "detectExternalPeripherals"
         static let unreadEnabled = "unreadEnabled"
         static let unreadApps = "unreadApps"
         static let unreadOtherApps = "unreadOtherApps"
@@ -582,6 +587,7 @@ final class Preferences: ObservableObject {
         peekOnBluetoothConnect = defaults.object(forKey: Keys.peekOnBluetoothConnect) as? Bool ?? true
         peekOnBluetoothDisconnect = defaults.object(forKey: Keys.peekOnBluetoothDisconnect) as? Bool ?? true
         bluetoothLowBattery = defaults.object(forKey: Keys.bluetoothLowBattery) as? Int ?? 20
+        detectExternalPeripherals = defaults.object(forKey: Keys.detectExternalPeripherals) as? Bool ?? true
         unreadEnabled = defaults.object(forKey: Keys.unreadEnabled) as? Bool ?? true
         unreadApps = defaults.stringArray(forKey: Keys.unreadApps) ?? MessengerApp.allCases.map { $0.rawValue }
         unreadOtherApps = defaults.object(forKey: Keys.unreadOtherApps) as? Bool ?? false

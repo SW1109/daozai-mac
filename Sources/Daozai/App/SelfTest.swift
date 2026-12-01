@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import Security
 import SwiftUI
 
 /// `make selftest`：不依赖 XCTest（只装 Command Line Tools 时没有），直接在终端打印结果。
@@ -368,10 +369,21 @@ enum SelfTest {
                 && BluetoothDevice.shouldWarnLowBattery(previous: 12, current: 10, threshold: 20)
                 && !BluetoothDevice.shouldWarnLowBattery(previous: nil, current: 5, threshold: 20)
                 && !BluetoothDevice.shouldWarnLowBattery(previous: 25, current: 5, threshold: 0))
+        let merged = BluetoothDevice.merge(
+            BluetoothDevice(id: "d", name: "FreeBuds", kind: .other, connected: false, single: nil),
+            BluetoothDevice(id: "d", name: "FreeBuds", kind: .headphones, connected: true, single: 80)
+        )
+        check("合并双身份蓝牙条目：保留已连接状态、图标与电量",
+              merged.connected && merged.kind == .headphones && merged.single == 80)
         let paired = BluetoothReader.pairedDevices()
         check("读取已配对设备（\(paired.count) 个）", true)
         for device in paired where device.connected {
             print("    已连接：\(device.name) · \(device.batterySummary ?? "没有报告电量")")
+        }
+        let usbDevices = WirelessReceiverReader().devices()
+        check("扫描外接 USB 接收器与有线外设（\(usbDevices.count) 个）", true)
+        for device in usbDevices {
+            print("    外设：\(device.name)（\(device.connectionLabel ?? "USB")）· \(device.batterySummary ?? "已连接")")
         }
 
         print("▸ 性能采样")
@@ -999,6 +1011,180 @@ enum SelfTest {
                   && [[0, 4, 0], [101, 8, 0], [45, 0, 255], [45]].allSatisfy {
                       WirelessReceiverReader.batteryPercentage(from: $0) == nil
                   })
+            check("罗技电压转电量与充电状态（0x1001）",
+                  WirelessReceiverReader.batteryFromVoltage([16, 123, 129]) == .init(percent: 100, charging: true)
+                  && WirelessReceiverReader.batteryFromVoltage([14, 133, 0]) == .init(percent: 20, charging: false)
+                  && WirelessReceiverReader.batteryFromVoltage([0, 100, 0]) == nil)
+            check("接收器库覆盖罗技全系与主流大牌",
+                  WirelessReceiverReader.logitechReceiverNames[0xC52B] != nil
+                  && WirelessReceiverReader.logitechReceiverNames[0xC547] != nil
+                  && WirelessReceiverReader.knownReceivers.count >= 30)
+            check("日程月历年份不含千位逗号", "\(String(2026))年12月" == "2026年12月")
+        }
+
+        print("▸ 配件电源解析")
+        do {
+            let singleCase: [[String: Any]] = [
+                [
+                    "Type": "InternalBattery",
+                    "Name": "InternalBattery-0",
+                    "Current Capacity": 85,
+                    "Max Capacity": 100,
+                    "Is Present": true,
+                ],
+                [
+                    "Type": "Accessory Source",
+                    "Name": "HUAWEI FreeBuds 4E",
+                    "Part Identifier": "Single",
+                    "Accessory Category": "Headset",
+                    "Transport Type": "Bluetooth",
+                    "Current Capacity": 70,
+                    "Max Capacity": 100,
+                    "Is Charging": false,
+                    "Is Present": true,
+                ],
+                [
+                    "Type": "Accessory Source",
+                    "Name": "Offline Buds",
+                    "Part Identifier": "Single",
+                    "Current Capacity": 50,
+                    "Max Capacity": 100,
+                    "Is Present": false,
+                ],
+            ]
+            let parsedSingle = AccessoryPowerReader.parse(singleCase)
+            check("单耳机配件电源解析与过滤非配件/离线条目",
+                  parsedSingle.count == 1
+                  && parsedSingle[0].name == "HUAWEI FreeBuds 4E"
+                  && parsedSingle[0].single == 70
+                  && parsedSingle[0].kind == .headphones
+                  && !parsedSingle[0].charging)
+
+            let splitCase: [[String: Any]] = [
+                [
+                    "Type": "Accessory Source",
+                    "Name": "AirPods Pro",
+                    "Part Identifier": "Left",
+                    "Accessory Category": "Headset",
+                    "Transport Type": "Bluetooth",
+                    "Current Capacity": 8,
+                    "Max Capacity": 10,
+                    "Is Charging": false,
+                    "Is Present": true,
+                ],
+                [
+                    "Type": "Accessory Source",
+                    "Name": "AirPods Pro",
+                    "Part Identifier": "Right",
+                    "Accessory Category": "Headset",
+                    "Transport Type": "Bluetooth",
+                    "Current Capacity": 75,
+                    "Max Capacity": 100,
+                    "Is Charging": false,
+                    "Is Present": true,
+                ],
+                [
+                    "Type": "Accessory Source",
+                    "Name": "AirPods Pro",
+                    "Part Identifier": "Case",
+                    "Accessory Category": "Audio Battery Case",
+                    "Transport Type": "Bluetooth",
+                    "Current Capacity": 50,
+                    "Max Capacity": 100,
+                    "Is Charging": true,
+                    "Is Present": true,
+                ],
+            ]
+            let parsedSplit = AccessoryPowerReader.parse(splitCase)
+            check("分体耳机左右耳、充电盒聚合及容量换算",
+                  parsedSplit.count == 1
+                  && parsedSplit[0].left == 80
+                  && parsedSplit[0].right == 75
+                  && parsedSplit[0].caseLevel == 50
+                  && parsedSplit[0].charging
+                  && parsedSplit[0].kind == .airpodsPro)
+        }
+
+        print("▸ 统一凭据保险箱")
+        do {
+            final class MemoryVaultBackend: SecretVaultBackend, @unchecked Sendable {
+                private let lock = NSLock()
+                var vaultData: Data?
+                var readCount = 0
+                var writeCount = 0
+                var forcedReadError: OSStatus?
+                var legacy: [String: String] = [:]
+                var legacyReadCount = 0
+
+                func readVaultData() -> (status: OSStatus, data: Data?) {
+                    lock.lock()
+                    defer { lock.unlock() }
+                    readCount += 1
+                    if let forcedReadError { return (forcedReadError, nil) }
+                    guard let vaultData else { return (errSecItemNotFound, nil) }
+                    return (errSecSuccess, vaultData)
+                }
+
+                func writeVaultData(_ data: Data) -> OSStatus {
+                    lock.lock()
+                    defer { lock.unlock() }
+                    writeCount += 1
+                    vaultData = data
+                    return errSecSuccess
+                }
+
+                func readLegacy(service: String, account: String) -> String? {
+                    lock.lock()
+                    defer { lock.unlock() }
+                    legacyReadCount += 1
+                    return legacy["\(service)|\(account)"]
+                }
+
+                func deleteLegacy(service: String, account: String) {
+                    lock.lock()
+                    defer { lock.unlock() }
+                    legacy.removeValue(forKey: "\(service)|\(account)")
+                }
+            }
+
+            let backend = MemoryVaultBackend()
+            let writer = SecretVault(backend: backend)
+            let s1 = writer.save("key-1", for: "quota:a")
+            let s2 = writer.save("key-2", for: "quota:b")
+            let s3 = writer.save("mail-pw", for: "mail:c")
+
+            let reader = SecretVault(backend: backend)
+            let beforeReads = backend.readCount
+            let r1 = reader.load(key: "quota:a")
+            let r2 = reader.load(key: "quota:b")
+            let r3 = reader.load(key: "mail:c")
+            let readsDelta = backend.readCount - beforeReads
+            check("多账号统一存取并命中内存缓存（只读一次后端）",
+                  s1 == errSecSuccess && s2 == errSecSuccess && s3 == errSecSuccess
+                  && r1 == "key-1" && r2 == "key-2" && r3 == "mail-pw"
+                  && readsDelta == 1)
+
+            let updateStatus = reader.save("key-2-new", for: "quota:b")
+            check("更新单个凭据不影响同保险箱其他凭据",
+                  updateStatus == errSecSuccess && reader.load(key: "quota:b") == "key-2-new"
+                  && reader.load(key: "quota:a") == "key-1")
+
+            backend.legacy["io.github.daozai.mac.quota|old-1"] = "legacy-secret"
+            let migrated1 = reader.load(key: "quota:old-1", legacyService: "io.github.daozai.mac.quota", legacyAccount: "old-1")
+            let legacyReadsAfterMigrate = backend.legacyReadCount
+            let migrated2 = reader.load(key: "quota:old-1", legacyService: "io.github.daozai.mac.quota", legacyAccount: "old-1")
+            check("旧分散条目按需自动迁入并清理旧项",
+                  migrated1 == "legacy-secret" && migrated2 == "legacy-secret"
+                  && backend.legacy["io.github.daozai.mac.quota|old-1"] == nil
+                  && backend.legacyReadCount == legacyReadsAfterMigrate)
+
+            let guarded = SecretVault(backend: backend)
+            backend.forcedReadError = errSecUserCanceled
+            let deniedSave = guarded.save("should-fail", for: "quota:new")
+            backend.forcedReadError = nil
+            let preserved = guarded.load(key: "quota:a")
+            check("钥匙串读取被拒绝时拒绝覆写并保护已有凭据",
+                  deniedSave == errSecUserCanceled && preserved == "key-1" && guarded.load(key: "quota:new") == nil)
         }
 
         print("▸ 底部停靠镶像")

@@ -25,6 +25,7 @@ final class BluetoothService: ObservableObject {
 
     var onEvent: ((Event) -> Void)?
     var lowBatteryThreshold: () -> Int = { 20 }
+    var includeExternalPeripherals: () -> Bool = { true }
 
     private let queue = DispatchQueue(label: "daozai.bluetooth", qos: .utility)
     private let observer = BluetoothConnectionObserver()
@@ -67,11 +68,15 @@ final class BluetoothService: ObservableObject {
             return
         }
         reading = true
+        // IOBluetooth 的 XPC 属性刷新依赖主 RunLoop，在主线程同步读取耗时不足 1 ms；
+        // 耗时且阻塞 I/O 的 USB/HID++ 枚举保留在后台串行队列执行。
+        let btDevices = BluetoothReader.pairedDevices()
         let receivers = receivers
+        let includeExternal = includeExternalPeripherals()
         queue.async { [weak self] in
-            let devices = BluetoothReader.pairedDevices() + receivers.devices()
+            let usbDevices = receivers.devices(includeExternal: includeExternal)
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.apply(devices) }
+                MainActor.assumeIsolated { self?.apply(btDevices + usbDevices) }
             }
         }
     }
@@ -85,9 +90,10 @@ final class BluetoothService: ObservableObject {
         if !firstRead {
             for device in current {
                 let previous = known[device.id]
-                if device.receiver != nil {
-                    // USB 接收器会留在线，休眠的外设可能只是不回包，不能据此弹出连接或断开提醒。
-                    if BluetoothDevice.shouldWarnLowBattery(previous: previous?.lowest, current: device.lowest, threshold: lowBatteryThreshold()),
+                if device.isExternalUSB {
+                    // USB 接收器会留在线、有线设备也常驻连接，休眠的外设可能只是不回包，不弹出连接或断开提醒。
+                    if !device.charging,
+                       BluetoothDevice.shouldWarnLowBattery(previous: previous?.lowest, current: device.lowest, threshold: lowBatteryThreshold()),
                        let level = device.lowest {
                         onEvent?(.lowBattery(device, level))
                     }
@@ -105,13 +111,14 @@ final class BluetoothService: ObservableObject {
                         awaitingBattery[device.id] = nil
                         onEvent?(.connected(device))
                     }
-                } else if BluetoothDevice.shouldWarnLowBattery(previous: previous?.lowest, current: device.lowest, threshold: lowBatteryThreshold()),
+                } else if !device.charging,
+                          BluetoothDevice.shouldWarnLowBattery(previous: previous?.lowest, current: device.lowest, threshold: lowBatteryThreshold()),
                           let level = device.lowest {
                     onEvent?(.lowBattery(device, level))
                 }
             }
             for (id, device) in known where !current.contains(where: { $0.id == id }) {
-                if device.receiver != nil { continue }
+                if device.isExternalUSB { continue }
                 let wasAnnounced = awaitingBattery.removeValue(forKey: id) == nil
                 if wasAnnounced { onEvent?(.disconnected(device)) }
                 recentlyDisconnected.removeAll { $0.id == id }
@@ -126,6 +133,7 @@ final class BluetoothService: ObservableObject {
         let sorted = current.sorted { a, b in
             if a.hasBattery != b.hasBattery { return a.hasBattery }
             if a.kind.isAudio != b.kind.isAudio { return a.kind.isAudio }
+            if a.isExternalUSB != b.isExternalUSB { return !a.isExternalUSB }
             return a.name < b.name
         }
         if sorted != connected { connected = sorted }

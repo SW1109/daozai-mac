@@ -133,45 +133,22 @@ enum MailAccountStore {
     }
 }
 
-/// 授权码存在登录钥匙串里，键是「用户名@服务器:端口」。
+/// 授权码通过统一凭据保险箱存在登录钥匙串里，键是「用户名@服务器:端口」。
 enum Keychain {
-    private static let service = "io.github.daozai.mac.mail"
+    private static let legacyService = "io.github.daozai.mac.mail"
+
+    private static func vaultKey(_ account: String) -> String { "mail:\(account)" }
 
     static func save(_ secret: String, for account: String) -> String? {
-        let base: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        SecItemDelete(base as CFDictionary)
-        var item = base
-        item[kSecValueData as String] = Data(secret.utf8)
-        item[kSecAttrLabel as String] = "岛仔邮箱授权码（\(account)）"
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        let status = SecItemAdd(item as CFDictionary, nil)
+        let status = SecretVault.shared.save(secret, for: vaultKey(account), legacyService: legacyService, legacyAccount: account)
         return status == errSecSuccess ? nil : "保存授权码失败（钥匙串错误 \(status)）"
     }
 
     static func load(_ account: String) -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        SecretVault.shared.load(key: vaultKey(account), legacyService: legacyService, legacyAccount: account)
     }
 
     static func delete(_ account: String) {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        SecItemDelete(query as CFDictionary)
+        SecretVault.shared.delete(key: vaultKey(account), legacyService: legacyService, legacyAccount: account)
     }
 }

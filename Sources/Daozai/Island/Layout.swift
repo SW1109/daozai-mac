@@ -4,10 +4,16 @@ import SwiftUI
 /// 尺寸与动效常量。动效参数换算自岛仔 app.rs：
 /// OPEN_W = (k 330, ζ 0.70)、CLOSE = (k 620, ζ 1.0)；SwiftUI 的 response = 2π / √k。
 enum Layout {
-    /// 透明画布（窗口）大小。放宽画布以容纳左向单翼延展和舒展档位展开面板。
-    static let canvas = CGSize(width: 780, height: 320)
+    /// 透明画布（窗口）大小。放宽画布以容纳左向单翼延展和 140% 缩放下的舒展展开面板。
+    static let canvas = CGSize(width: 780, height: 360)
 
     static let openMinWidth: CGFloat = 440
+
+    /// 按页面内容宽度需求返回展开最小宽度，让日程月历等双栏页面更从容。
+    static func openMinWidth(for page: IslandPage) -> CGFloat {
+        page == .agenda ? 484 : openMinWidth
+    }
+
     static let avoidanceHandle = CGSize(width: 72, height: 16)
     /// 展开后刘海两侧至少各留 130pt 放日期、电量。
     static let openSideRoom: CGFloat = 260
@@ -20,7 +26,7 @@ enum Layout {
         case .quota: base = 196
         case .performance: base = 214
         case .codes: base = 182
-        case .agenda: base = 186
+        case .agenda: base = 226
         case .weather: base = 200
         case .focus: base = 150
         case .health: base = 172

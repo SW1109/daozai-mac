@@ -1836,7 +1836,11 @@ struct DeviceSettings: View {
         SettingsStack {
             SettingsFeatureHeader(tab: .devices, prefs: prefs, model: model)
 
-            SettingsSection("提示") {
+            SettingsSection("检测与提示") {
+                SettingToggle("检测 2.4G 接收器与有线键鼠",
+                              detail: "支持罗技全系接收器及有线/双模鼠标电量（含充电状态），以及雷蛇、赛睿、华硕 ROG、微软、小米、雷柏等常见大牌接收器和外接有线鼠标键盘。",
+                              isOn: $prefs.detectExternalPeripherals)
+                SettingsDivider()
                 SettingToggle("设备连上时提示", detail: "带上当前电量", isOn: $prefs.peekOnBluetoothConnect)
                 SettingsDivider()
                 SettingToggle("设备断开时提示", isOn: $prefs.peekOnBluetoothDisconnect)
@@ -1844,7 +1848,7 @@ struct DeviceSettings: View {
                 SettingsRow("电量低提醒") {
                     SettingsSegmented(selection: $prefs.bluetoothLowBattery, options: [(0, "不提醒"), (10, "10%"), (15, "15%"), (20, "20%"), (30, "30%")], minItemWidth: 48)
                 }
-                SettingsHint("支持系统蓝牙电量，以及部分通过罗技 Bolt、Unifying 或 LIGHTSPEED 接收器报告 HID++ 2.0 电量的设备。未报告具体百分比时显示连接状态。")
+                SettingsHint("蓝牙耳机电量依赖系统蓝牙广播（部分第三方耳机如 FreeBuds 在手机端走厂商私有通道显示分耳电量，在 macOS 上只会在触发免提或主动上报后显示单路整机电量）。")
             }
 
             SettingsSection("当前已连接") {
@@ -1855,14 +1859,21 @@ struct DeviceSettings: View {
                     if device.id != bluetooth.connected.first?.id { SettingsDivider() }
                     HStack(spacing: 10) {
                         SettingsIconTile(symbol: device.kind.symbol, color: Color(hex: 0x2F7DF6), size: 26)
-                        Text(device.name)
-                            .font(.system(size: 13))
-                            .foregroundStyle(SettingsPalette.primary)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(device.name)
+                                .font(.system(size: 13))
+                                .foregroundStyle(SettingsPalette.primary)
+                            if let label = device.connectionLabel {
+                                Text(label)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(SettingsPalette.secondary)
+                            }
+                        }
                         Spacer()
-                        Text(device.batterySummary ?? "没有报告电量")
+                        Text(device.batterySummary ?? deviceStatusSummary(device))
                             .font(.system(size: 12))
                             .monospacedDigit()
-                            .foregroundStyle(SettingsPalette.secondary)
+                            .foregroundStyle(device.charging ? SettingsPalette.green : SettingsPalette.secondary)
                         if ResidentFormat.level(device) != nil {
                             let pinned = prefs.residentBluetooth.contains(device.id)
                             Button {
@@ -1885,6 +1896,14 @@ struct DeviceSettings: View {
                              ? "点图钉选择常驻在岛上的设备（最多两台）；都没选时自动显示已连接、有电量的前两台。"
                              : "在「位置 → 常驻组件」里打开「蓝牙电量」后，可以把设备电量常驻在刘海旁边。")
             }
+        }
+    }
+
+    private func deviceStatusSummary(_ device: BluetoothDevice) -> String {
+        switch device.connection {
+        case .wired: return "已连接"
+        case .receiver: return "已连接 · 等待外设唤醒"
+        case .bluetooth: return "系统未收到电量"
         }
     }
 }

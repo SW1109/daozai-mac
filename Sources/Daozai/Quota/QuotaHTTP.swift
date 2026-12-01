@@ -107,45 +107,23 @@ enum QuotaHTTP {
     }
 }
 
-/// 额度凭据（API Key、Cookie、授权令牌）只存在登录钥匙串里，配置里只记引用名。
+/// 额度凭据（API Key、Cookie、授权令牌）通过统一凭据保险箱存放在登录钥匙串里，配置里只记引用名。
 enum QuotaVault {
-    private static let service = "io.github.daozai.mac.quota"
+    private static let legacyService = "io.github.daozai.mac.quota"
+
+    private static func vaultKey(_ ref: String) -> String { "quota:\(ref)" }
 
     static func save(_ value: String, for ref: String) throws {
-        let base: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: ref,
-        ]
-        SecItemDelete(base as CFDictionary)
-        var item = base
-        item[kSecValueData as String] = Data(value.utf8)
-        item[kSecAttrLabel as String] = "岛仔 AI 额度凭据"
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        let status = SecItemAdd(item as CFDictionary, nil)
+        let status = SecretVault.shared.save(value, for: vaultKey(ref), legacyService: legacyService, legacyAccount: ref)
         guard status == errSecSuccess else { throw QuotaFailure("无法把凭据保存到钥匙串（错误 \(status)）", retry: 0) }
     }
 
     static func load(_ ref: String) -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: ref,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        SecretVault.shared.load(key: vaultKey(ref), legacyService: legacyService, legacyAccount: ref)
     }
 
     static func delete(_ ref: String) {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: ref,
-        ]
-        SecItemDelete(query as CFDictionary)
+        SecretVault.shared.delete(key: vaultKey(ref), legacyService: legacyService, legacyAccount: ref)
     }
 
     static func require(_ account: QuotaAccount) throws -> String {

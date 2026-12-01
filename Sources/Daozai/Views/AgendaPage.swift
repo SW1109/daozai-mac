@@ -22,9 +22,9 @@ struct AgendaPage: View {
                     EventIslandEditor(editor: editor, calendar: calendar)
                         .transition(.opacity.combined(with: .scale(scale: 0.97)))
                 } else {
-                    HStack(alignment: .top, spacing: 12) {
+                    HStack(alignment: .top, spacing: 14) {
                         MonthGridView(calendar: calendar, clock: clock)
-                            .frame(width: 190)
+                            .frame(width: 228)
                         DayAgenda(calendar: calendar, editor: editor, clock: clock)
                     }
                     .transition(.opacity)
@@ -61,66 +61,70 @@ struct AgendaPage: View {
 /// 月历：标题和翻月按钮、星期、6 × 7 的日期格。
 struct MonthGridView: View {
     @ObservedObject var calendar: CalendarService
-    @ObservedObject var clock: ClockService
+    let clock: ClockService
 
     private static let weekdays = ["一", "二", "三", "四", "五", "六", "日"]
     private static let accent = Color(red: 0.94, green: 0.54, blue: 0.14)
 
     var body: some View {
-        let c = MonthGrid.calendar
-        let comps = c.dateComponents([.year, .month], from: calendar.month)
-        let isCurrentMonth = c.isDate(calendar.month, equalTo: clock.now, toGranularity: .month)
-        VStack(spacing: 3) {
-            HStack(spacing: 4) {
-                Text("\(comps.year ?? 0)年\(comps.month ?? 0)月")
-                    .font(.system(size: 12, weight: .bold))
-                    .contentTransition(.numericText())
-                Spacer()
-                if !isCurrentMonth {
-                    Button("今天") { withAnimation(Motion.page) { calendar.showToday() } }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .padding(.horizontal, 6)
-                        .frame(height: 16)
-                        .background(Capsule().fill(Color.ink.opacity(0.12)))
-                        .transition(.opacity)
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let now = context.date
+            let c = MonthGrid.calendar
+            let comps = c.dateComponents([.year, .month], from: calendar.month)
+            let isCurrentMonth = c.isDate(calendar.month, equalTo: now, toGranularity: .month)
+            VStack(spacing: 5) {
+                HStack(spacing: 5) {
+                    Text("\(String(comps.year ?? 0))年\(comps.month ?? 0)月")
+                        .font(.system(size: 13.5, weight: .bold))
+                        .contentTransition(.numericText())
+                    Spacer()
+                    if !isCurrentMonth {
+                        Button("今天") { withAnimation(Motion.page) { calendar.showToday() } }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 10, weight: .semibold))
+                            .padding(.horizontal, 7)
+                            .frame(height: 18)
+                            .background(Capsule().fill(Color.ink.opacity(0.12)))
+                            .transition(.opacity)
+                    }
+                    monthButton("chevron.left", -1)
+                    monthButton("chevron.right", 1)
                 }
-                monthButton("chevron.left", -1)
-                monthButton("chevron.right", 1)
-            }
-            .frame(height: 18)
-            HStack(spacing: 0) {
-                ForEach(Self.weekdays, id: \.self) { day in
-                    Text(day)
-                        .font(.system(size: 8.5, weight: .medium))
-                        .foregroundStyle(Color.ink.opacity(day == "六" || day == "日" ? 0.35 : 0.5))
-                        .frame(maxWidth: .infinity)
+                .frame(height: 22)
+                HStack(spacing: 0) {
+                    ForEach(Self.weekdays, id: \.self) { day in
+                        Text(day)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(Color.ink.opacity(day == "六" || day == "日" ? 0.35 : 0.55))
+                            .frame(maxWidth: .infinity)
+                    }
                 }
+                .padding(.bottom, 1)
+                ZStack {
+                    grid(now: now)
+                        .id(DayKey.string(calendar.month))
+                        .transition(.asymmetric(
+                            insertion: AnyTransition.opacity.combined(with: .offset(x: 24 * CGFloat(calendar.monthDirection))),
+                            removal: AnyTransition.opacity.combined(with: .offset(x: -16 * CGFloat(calendar.monthDirection)))
+                        ))
+                }
+                .clipped()
             }
-            ZStack {
-                grid
-                    .id(DayKey.string(calendar.month))
-                    .transition(.asymmetric(
-                        insertion: AnyTransition.opacity.combined(with: .offset(x: 24 * CGFloat(calendar.monthDirection))),
-                        removal: AnyTransition.opacity.combined(with: .offset(x: -16 * CGFloat(calendar.monthDirection)))
-                    ))
-            }
-            .clipped()
+            .animation(Motion.page, value: calendar.month)
+            .foregroundStyle(Color.ink)
         }
-        .animation(Motion.page, value: calendar.month)
-        .foregroundStyle(Color.ink)
     }
 
-    private var grid: some View {
+    private func grid(now: Date) -> some View {
         let days = MonthGrid.days(for: calendar.month)
         let c = MonthGrid.calendar
-        return VStack(spacing: 1) {
+        return VStack(spacing: 2) {
             ForEach(0..<6, id: \.self) { row in
                 HStack(spacing: 0) {
                     ForEach(0..<7, id: \.self) { column in
                         let index = row * 7 + column
                         if index < days.count {
-                            cell(days[index], inMonth: c.isDate(days[index], equalTo: calendar.month, toGranularity: .month))
+                            cell(days[index], inMonth: c.isDate(days[index], equalTo: calendar.month, toGranularity: .month), now: now)
                         }
                     }
                 }
@@ -128,33 +132,33 @@ struct MonthGridView: View {
         }
     }
 
-    private func cell(_ day: Date, inMonth: Bool) -> some View {
+    private func cell(_ day: Date, inMonth: Bool, now: Date) -> some View {
         let c = MonthGrid.calendar
         let selected = c.isDate(day, inSameDayAs: calendar.selectedDay)
-        let today = c.isDate(day, inSameDayAs: clock.now)
+        let today = c.isDate(day, inSameDayAs: now)
         let colors = Array(uniqueColors(calendar.events(on: day)).prefix(3))
         return Button {
             withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { calendar.select(day) }
         } label: {
-            VStack(spacing: 1) {
+            VStack(spacing: 2) {
                 Text("\(c.component(.day, from: day))")
-                    .font(.system(size: 10, weight: today || selected ? .bold : .medium))
+                    .font(.system(size: 12, weight: today || selected ? .bold : .medium))
                     .monospacedDigit()
-                    .foregroundStyle(selected ? Color.paper : (today ? Self.accent : Color.ink.opacity(inMonth ? 0.88 : 0.28)))
-                    .frame(width: 18, height: 14)
+                    .foregroundStyle(selected ? Color.paper : (today ? Self.accent : Color.ink.opacity(inMonth ? 0.90 : 0.28)))
+                    .frame(width: 24, height: 17)
                     .background(
                         Capsule().fill(selected ? (today ? Self.accent : Color.ink) : Color.clear)
                     )
-                HStack(spacing: 1.5) {
+                HStack(spacing: 2) {
                     ForEach(colors.indices, id: \.self) { index in
-                        Circle().fill(colors[index]).frame(width: 3, height: 3)
+                        Circle().fill(colors[index]).frame(width: 3.5, height: 3.5)
                     }
                 }
-                .frame(height: 3)
+                .frame(height: 4)
                 .opacity(inMonth ? 1 : 0.4)
             }
             .frame(maxWidth: .infinity)
-            .frame(height: 19)
+            .frame(height: 24.5)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressScaleStyle())
@@ -175,8 +179,8 @@ struct MonthGridView: View {
             withAnimation(Motion.page) { calendar.showMonth(offset: offset) }
         } label: {
             Image(systemName: symbol)
-                .font(.system(size: 9, weight: .bold))
-                .frame(width: 18, height: 16)
+                .font(.system(size: 10, weight: .bold))
+                .frame(width: 22, height: 20)
                 .background(Circle().fill(Color.ink.opacity(0.08)))
                 .contentShape(Rectangle())
         }
@@ -189,48 +193,50 @@ struct MonthGridView: View {
 struct DayAgenda: View {
     @ObservedObject var calendar: CalendarService
     let editor: EventEditor
-    @ObservedObject var clock: ClockService
+    let clock: ClockService
 
     var body: some View {
-        let day = calendar.selectedDay
-        let events = calendar.events(on: day)
-        let lunar = LunarCache.shared.info(for: day)
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(title(day))
-                        .font(.system(size: 12, weight: .bold))
-                    HStack(spacing: 4) {
-                        if let lunar {
-                            Text("农历\(lunar.label)")
-                                .font(.system(size: 9.5))
-                                .foregroundStyle(Color.ink.opacity(0.5))
-                            if let term = lunar.solarTerm {
-                                Text(term)
-                                    .font(.system(size: 8.5, weight: .semibold))
-                                    .padding(.horizontal, 5)
-                                    .frame(height: 13)
-                                    .background(Capsule().fill(Color.green.opacity(0.28)))
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let now = context.date
+            let day = calendar.selectedDay
+            let events = calendar.events(on: day)
+            let lunar = LunarCache.shared.info(for: day)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title(day, now: now))
+                            .font(.system(size: 13, weight: .bold))
+                        HStack(spacing: 4) {
+                            if let lunar {
+                                Text("农历\(lunar.label)")
+                                    .font(.system(size: 10))
+                                    .foregroundStyle(Color.ink.opacity(0.5))
+                                if let term = lunar.solarTerm {
+                                    Text(term)
+                                        .font(.system(size: 9, weight: .semibold))
+                                        .padding(.horizontal, 5)
+                                        .frame(height: 14)
+                                        .background(Capsule().fill(Color.green.opacity(0.28)))
+                                }
                             }
                         }
                     }
+                    .id(DayKey.string(day))
+                    .transition(.opacity)
+                    Spacer()
+                    Button {
+                        withAnimation(Motion.page) { editor.beginNew(on: day) }
+                    } label: {
+                        Label("新建", systemImage: "plus")
+                            .font(.system(size: 11, weight: .semibold))
+                            .padding(.horizontal, 10)
+                            .frame(height: 24)
+                            .background(Capsule().fill(Color.ink.opacity(0.14)))
+                    }
+                    .buttonStyle(PressScaleStyle())
+                    .help("在这一天新建日程（存到系统「日历」）")
                 }
-                .id(DayKey.string(day))
-                .transition(.opacity)
-                Spacer()
-                Button {
-                    withAnimation(Motion.page) { editor.beginNew(on: day) }
-                } label: {
-                    Label("新建", systemImage: "plus")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .padding(.horizontal, 9)
-                        .frame(height: 22)
-                        .background(Capsule().fill(Color.ink.opacity(0.14)))
-                }
-                .buttonStyle(PressScaleStyle())
-                .help("在这一天新建日程（存到系统「日历」）")
-            }
-            .animation(.easeOut(duration: 0.18), value: DayKey.string(day))
+                .animation(.easeOut(duration: 0.18), value: DayKey.string(day))
 
             if events.isEmpty {
                 VStack(spacing: 4) {
@@ -254,7 +260,7 @@ struct DayAgenda: View {
                                     calendar.openCalendarApp(at: event)
                                 }
                             } label: {
-                                AgendaRow(event: event, now: clock.now, day: day)
+                                AgendaRow(event: event, now: now, day: day)
                                     .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -265,17 +271,18 @@ struct DayAgenda: View {
                 }
                 .transition(.opacity)
             }
+            }
+            .animation(.easeOut(duration: 0.18), value: events.map { $0.id })
+            .foregroundStyle(Color.ink)
         }
-        .animation(.easeOut(duration: 0.18), value: events.map { $0.id })
-        .foregroundStyle(Color.ink)
     }
 
-    private func title(_ day: Date) -> String {
+    private func title(_ day: Date, now: Date) -> String {
         let c = MonthGrid.calendar
         let base = Formatters.monthDayWeek.string(from: day)
-        if c.isDateInToday(day) { return "今天 · " + base }
-        if c.isDateInTomorrow(day) { return "明天 · " + base }
-        if c.isDateInYesterday(day) { return "昨天 · " + base }
+        if c.isDate(day, inSameDayAs: now) { return "今天 · " + base }
+        if let tomorrow = c.date(byAdding: .day, value: 1, to: now), c.isDate(day, inSameDayAs: tomorrow) { return "明天 · " + base }
+        if let yesterday = c.date(byAdding: .day, value: -1, to: now), c.isDate(day, inSameDayAs: yesterday) { return "昨天 · " + base }
         return base
     }
 }

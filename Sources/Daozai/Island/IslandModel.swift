@@ -215,8 +215,15 @@ final class IslandModel: ObservableObject {
         unread.onNewMessages = { [weak self] item in self?.messagesArrived(item) }
         unread.start(prefs: prefs)
         bluetooth.lowBatteryThreshold = { [weak self] in self?.prefs.bluetoothLowBattery ?? 20 }
+        bluetooth.includeExternalPeripherals = { [weak self] in self?.prefs.detectExternalPeripherals ?? true }
         bluetooth.onEvent = { [weak self] event in self?.bluetoothEvent(event) }
         bluetooth.start()
+        prefs.$detectExternalPeripherals
+            .removeDuplicates()
+            .dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.bluetooth.poll() }
+            .store(in: &cancellables)
         quota.onLow = { [weak self] account, snapshot in self?.quotaLow(account, snapshot) }
         quota.start()
         system.onEvent = { [weak self] event in self?.systemEvent(event) }
@@ -565,7 +572,7 @@ final class IslandModel: ObservableObject {
         if isOpen {
             let f = CGFloat(prefs.islandSizePercent) / 100
             let side = max((Layout.openSideRoom * f / 2).rounded(), headerSideWidth())
-            let width = max((Layout.openMinWidth * f).rounded(), notchWidth + side * 2)
+            let width = max((Layout.openMinWidth(for: page) * f).rounded(), notchWidth + side * 2)
             return IslandMetrics(
                 bodySize: CGSize(width: min(width, notchWidth + maxWing * 2), height: band + Layout.openContentHeight(for: page, scale: f)),
                 leftWing: (width - notchWidth) / 2, rightWing: (width - notchWidth) / 2, centerOffsetX: 0,

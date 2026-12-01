@@ -58,7 +58,7 @@ struct QuotaSettings: View {
 
             SettingsSection("提醒") {
                 SettingToggle("额度低于 10% 时在刘海处提醒", isOn: $quota.lowAlert)
-                SettingsHint("每 5 分钟刷新一次；服务端要求限流或登录失效时会自动放慢。API Key、Cookie 和浏览器授权只保存在本机钥匙串；登录文件只读，不会续期或改写。")
+                SettingsHint("每 5 分钟刷新一次；服务端要求限流或登录失效时会自动放慢。所有凭据统一存放在单条「岛仔凭据保险箱」钥匙串记录中，多个账号也只需授权一次（建议点「始终允许」）；登录文件只读，不会续期或改写。")
             }
         }
     }

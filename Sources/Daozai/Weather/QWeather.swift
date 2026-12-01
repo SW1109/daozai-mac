@@ -81,43 +81,20 @@ enum QWeather {
 
     // MARK: - 钥匙串
 
-    private static let service = "io.github.daozai.mac.weather"
-    private static let account = "qweather"
+    private static let legacyService = "io.github.daozai.mac.weather"
+    private static let legacyAccount = "qweather"
+    private static let vaultKey = "weather:qweather"
 
     static func saveKey(_ key: String) -> Bool {
-        let base: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        SecItemDelete(base as CFDictionary)
-        var item = base
-        item[kSecValueData as String] = Data(key.utf8)
-        item[kSecAttrLabel as String] = "岛仔 和风天气 API Key"
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
+        SecretVault.shared.save(key, for: vaultKey, legacyService: legacyService, legacyAccount: legacyAccount) == errSecSuccess
     }
 
     static func loadKey() -> String? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var result: CFTypeRef?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
-        return String(data: data, encoding: .utf8)
+        SecretVault.shared.load(key: vaultKey, legacyService: legacyService, legacyAccount: legacyAccount)
     }
 
     static func deleteKey() {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-        SecItemDelete(query as CFDictionary)
+        SecretVault.shared.delete(key: vaultKey, legacyService: legacyService, legacyAccount: legacyAccount)
     }
 
     // MARK: - 每月请求计数
