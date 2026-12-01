@@ -85,6 +85,74 @@ enum Transport {
     case previous
 }
 
+/// 拖动进度防回弹与切歌进度归零保护（对应上游 PR #162）：
+/// 1. 拖动进度松手后，短时保留目标进度并顺滑外推，等播放器上报接近目标后再接回真实进度；
+/// 2. 点击上一首/下一首时，立即将进度归零，避免切歌瞬间短暂弹回上一首的进度。
+struct PlaybackProgressGuard: Equatable {
+    struct SeekHold: Equatable {
+        var trackKey: String
+        var target: Double
+        var setAt: Date
+    }
+
+    struct SwitchHold: Equatable {
+        var fromKey: String
+        var setAt: Date
+    }
+
+    static let seekHoldDuration: TimeInterval = 2.2
+    static let switchHoldDuration: TimeInterval = 1.8
+    static let syncTolerance: TimeInterval = 1.8
+
+    var seekHold: SeekHold?
+    var switchHold: SwitchHold?
+
+    mutating func beginSeek(trackKey: String, target: Double, now: Date) {
+        switchHold = nil
+        seekHold = SeekHold(trackKey: trackKey, target: max(0, target), setAt: now)
+    }
+
+    mutating func beginSwitch(fromKey: String, now: Date) {
+        seekHold = nil
+        switchHold = SwitchHold(fromKey: fromKey, setAt: now)
+    }
+
+    mutating func clear() {
+        seekHold = nil
+        switchHold = nil
+    }
+
+    mutating func reconcile(_ track: inout NowPlaying, now: Date) {
+        if let hold = switchHold {
+            if track.trackKey != hold.fromKey || now.timeIntervalSince(hold.setAt) >= Self.switchHoldDuration {
+                switchHold = nil
+            } else {
+                track.position = 0
+                track.sampledAt = hold.setAt
+                return
+            }
+        }
+        if let hold = seekHold {
+            let elapsed = now.timeIntervalSince(hold.setAt)
+            if track.trackKey != hold.trackKey || elapsed >= Self.seekHoldDuration {
+                seekHold = nil
+                return
+            }
+            let rate = track.playbackRate > 0 ? track.playbackRate : 1
+            var expected = track.isPlaying ? hold.target + max(0, elapsed) * rate : hold.target
+            if let duration = track.duration, duration > 0 {
+                expected = min(max(expected, 0), duration)
+            }
+            if let reported = track.position(at: now), abs(reported - expected) <= Self.syncTolerance {
+                seekHold = nil
+            } else {
+                track.position = hold.target
+                track.sampledAt = hold.setAt
+            }
+        }
+    }
+}
+
 /// 正在播放。
 ///
 /// 主来源是通用播放器接口（MediaRemoteAdapter）：网易云、QQ 音乐、Spotify、「音乐」、浏览器都能读到，
@@ -97,8 +165,12 @@ final class NowPlayingService: ObservableObject {
     @Published private(set) var ambientColor: Color?
     @Published private(set) var lastError: String?
     @Published private(set) var adapterStatus: MediaRemoteAdapter.Status = .starting
+    /// 用户正在拖动进度条时的临时预览位置（秒）；松手后清空并执行真正跳转。
+    @Published private(set) var scrubbingSeconds: Double?
 
     private let adapter = MediaRemoteAdapter()
+    private var progressGuard = PlaybackProgressGuard()
+    private var scrubbingTrackKey: String?
     private var adapterTrack: NowPlaying?
     private var adapterArtwork: NSImage?
     private var adapterArtworkSignature = ""
@@ -248,6 +320,10 @@ final class NowPlayingService: ObservableObject {
         }
 
         if current != chosen {
+            if current?.trackKey != chosen?.trackKey {
+                scrubbingSeconds = nil
+                scrubbingTrackKey = nil
+            }
             current = chosen
         }
         var image: NSImage?
@@ -331,6 +407,7 @@ final class NowPlayingService: ObservableObject {
             adapterArtworkSignature = ""
         }
 
+        progressGuard.reconcile(&track, now: Date())
         if track != adapterTrack {
             adapterTrack = track
         }
@@ -339,18 +416,49 @@ final class NowPlayingService: ObservableObject {
 
     // MARK: - 控制
 
+    /// 返回用于界面渲染的当前秒数（拖动中优先返回手指位置，避免拖动过程回跳）。
+    func displayedPosition(for track: NowPlaying, at date: Date) -> Double? {
+        if let scrubbingSeconds, scrubbingTrackKey == track.trackKey {
+            return scrubbingSeconds
+        }
+        return track.position(at: date)
+    }
+
+    func updateScrub(seconds: Double?) {
+        guard let seconds, let track = current, track.canSeek else {
+            if scrubbingSeconds != nil { scrubbingSeconds = nil }
+            scrubbingTrackKey = nil
+            return
+        }
+        let clamped = min(max(seconds, 0), track.duration ?? seconds)
+        scrubbingTrackKey = track.trackKey
+        scrubbingSeconds = clamped
+    }
+
     func send(_ command: Transport) {
         guard let track = current else {
             openDefaultPlayer()
             return
         }
 
+        let now = Date()
         // 先在界面上切换，按钮反馈不等播放器。
-        if command == .playPause {
+        switch command {
+        case .playPause:
             var optimistic = track
-            optimistic.position = track.position(at: Date())
-            optimistic.sampledAt = Date()
+            optimistic.position = track.position(at: now)
+            optimistic.sampledAt = now
             optimistic.isPlaying.toggle()
+            if track.origin == .mediaRemote { adapterTrack = optimistic } else { legacyTrack = optimistic }
+            recompute()
+        case .next, .previous:
+            // 切歌时进度立即归零，避免短暂残留上一首的进度条位置。
+            scrubbingSeconds = nil
+            scrubbingTrackKey = nil
+            progressGuard.beginSwitch(fromKey: track.trackKey, now: now)
+            var optimistic = track
+            optimistic.position = 0
+            optimistic.sampledAt = now
             if track.origin == .mediaRemote { adapterTrack = optimistic } else { legacyTrack = optimistic }
             recompute()
         }
@@ -380,9 +488,13 @@ final class NowPlayingService: ObservableObject {
 
     func seek(to seconds: Double) {
         guard var track = current, track.canSeek else { return }
+        let now = Date()
         let target = min(max(seconds, 0), track.duration ?? seconds)
+        scrubbingSeconds = nil
+        scrubbingTrackKey = nil
+        progressGuard.beginSeek(trackKey: track.trackKey, target: target, now: now)
         track.position = target
-        track.sampledAt = Date()
+        track.sampledAt = now
         switch track.origin {
         case .mediaRemote:
             adapterTrack = track
@@ -447,7 +559,8 @@ final class NowPlayingService: ObservableObject {
 
             refreshing = false
             lastError = failure
-            if let best {
+            if var best {
+                progressGuard.reconcile(&best, now: Date())
                 legacyTrack = best
                 updateLegacyArtwork()
                 recompute()
@@ -489,6 +602,7 @@ final class NowPlayingService: ObservableObject {
             if track.position == nil { track.position = old.position(at: Date()) }
         }
 
+        progressGuard.reconcile(&track, now: Date())
         legacyTrack = track
         updateLegacyArtwork()
         recompute()

@@ -56,6 +56,27 @@ enum Layout {
 
     @MainActor static var openSpring: Animation { Motion.reduced ? .easeOut(duration: 0.18) : .spring(response: 0.35, dampingFraction: 0.72) }
     @MainActor static var closeSpring: Animation { Motion.reduced ? .easeOut(duration: 0.14) : .spring(response: 0.25, dampingFraction: 1.0) }
+
+    /// 按皮肤返回开合弹簧参数：液态玻璃与虹彩光浪拥有更具张力的水滴/流光弹性（参考插件清单 spring 配置）。
+    @MainActor static func openSpring(for skin: IslandSkin) -> Animation {
+        guard !Motion.reduced else { return .easeOut(duration: 0.18) }
+        switch skin {
+        case .liquidGlass: return .spring(response: 0.36, dampingFraction: 0.60)
+        case .prismWave: return .spring(response: 0.33, dampingFraction: 0.58)
+        case .transparent: return .spring(response: 0.34, dampingFraction: 0.66)
+        default: return openSpring
+        }
+    }
+
+    @MainActor static func closeSpring(for skin: IslandSkin) -> Animation {
+        guard !Motion.reduced else { return .easeOut(duration: 0.14) }
+        switch skin {
+        case .liquidGlass: return .spring(response: 0.28, dampingFraction: 0.80)
+        case .prismWave: return .spring(response: 0.26, dampingFraction: 0.82)
+        case .transparent: return .spring(response: 0.25, dampingFraction: 0.92)
+        default: return closeSpring
+        }
+    }
 }
 
 /// 细节动效。系统打开「减少动态效果」时一律换成短暂的淡入淡出。

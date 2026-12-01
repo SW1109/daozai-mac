@@ -4,92 +4,95 @@ import SwiftUI
 struct TodoPage: View {
     @ObservedObject var store: TodoStore
     @ObservedObject var editor: TodoEditor
-    @ObservedObject var clock: ClockService
+    /// 不订阅每秒心跳：待办只需按天刷新，避免编辑待办时日期选择器每秒被重置。
+    let clock: ClockService
 
     private static let accent = Color(red: 0.55, green: 0.5, blue: 1.0)
 
     var body: some View {
-        let today = DayKey.string(clock.now)
-        let progress = store.progress(today: today)
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(alignment: .firstTextBaseline, spacing: 0) {
-                    Text("\(progress.done)")
-                        .foregroundStyle(progress.total > 0 && progress.done == progress.total ? Color.green : Color.ink)
-                        .contentTransition(.numericText())
-                    Text("/\(progress.total)")
-                        .contentTransition(.numericText())
-                }
-                .font(.system(size: 30, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .animation(.spring(response: 0.35, dampingFraction: 0.6), value: progress.done)
-                Text(progress.total > 0 && progress.done == progress.total ? "今天的都做完了" : "今天已完成")
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(Color.ink.opacity(0.5))
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(Color.ink.opacity(0.1))
-                        Capsule().fill(Color.green)
-                            .frame(width: progress.total > 0 ? max(4, proxy.size.width * CGFloat(progress.done) / CGFloat(progress.total)) : 0)
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let today = DayKey.string(context.date)
+            let progress = store.progress(today: today)
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .firstTextBaseline, spacing: 0) {
+                        Text("\(progress.done)")
+                            .foregroundStyle(progress.total > 0 && progress.done == progress.total ? Color.green : Color.ink)
+                            .contentTransition(.numericText())
+                        Text("/\(progress.total)")
+                            .contentTransition(.numericText())
                     }
-                }
-                .frame(height: 3.5)
-                .animation(.spring(response: 0.45, dampingFraction: 0.8), value: progress.done)
-                Spacer(minLength: 0)
-                Button {
-                    withAnimation(Motion.page) { editor.beginNew() }
-                } label: {
-                    Label("加一个", systemImage: "plus")
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .padding(.horizontal, 11)
-                        .frame(height: 26)
-                        .background(Capsule().fill(Color.ink.opacity(editor.isEditing ? 0.06 : 0.14)))
-                }
-                .buttonStyle(PressScaleStyle())
-                .disabled(editor.isEditing)
-                Button {
-                    NotificationCenter.default.post(name: .daozaiOpenSettings, object: "todo")
-                } label: {
-                    Text("管理全部")
-                        .font(.system(size: 10))
-                        .foregroundStyle(Color.ink.opacity(0.45))
-                }
-                .buttonStyle(.plain)
-            }
-            .frame(width: 100, alignment: .leading)
-
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(Color.ink.opacity(0.06))
-                if editor.isEditing {
-                    TodoIslandEditor(editor: editor)
-                        .padding(8)
-                        .transition(.opacity.combined(with: .scale(scale: 0.97)))
-                } else if store.items.isEmpty {
-                    VStack(spacing: 6) {
-                        Image(systemName: "checklist")
-                            .font(.system(size: 24, weight: .medium))
-                            .foregroundStyle(Color.ink.opacity(0.35))
-                        Text("今天还没有安排")
-                            .font(.system(size: 11))
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .animation(.spring(response: 0.35, dampingFraction: 0.6), value: progress.done)
+                    Text(progress.total > 0 && progress.done == progress.total ? "今天的都做完了" : "今天已完成")
+                        .font(.system(size: 10.5, weight: .medium))
+                        .foregroundStyle(Color.ink.opacity(0.5))
+                    GeometryReader { proxy in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.ink.opacity(0.1))
+                            Capsule().fill(Color.green)
+                                .frame(width: progress.total > 0 ? max(4, proxy.size.width * CGFloat(progress.done) / CGFloat(progress.total)) : 0)
+                        }
+                    }
+                    .frame(height: 3.5)
+                    .animation(.spring(response: 0.45, dampingFraction: 0.8), value: progress.done)
+                    Spacer(minLength: 0)
+                    Button {
+                        withAnimation(Motion.page) { editor.beginNew() }
+                    } label: {
+                        Label("加一个", systemImage: "plus")
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .padding(.horizontal, 11)
+                            .frame(height: 26)
+                            .background(Capsule().fill(Color.ink.opacity(editor.isEditing ? 0.06 : 0.14)))
+                    }
+                    .buttonStyle(PressScaleStyle())
+                    .disabled(editor.isEditing)
+                    Button {
+                        NotificationCenter.default.post(name: .daozaiOpenSettings, object: "todo")
+                    } label: {
+                        Text("管理全部")
+                            .font(.system(size: 10))
                             .foregroundStyle(Color.ink.opacity(0.45))
                     }
-                    .transition(.opacity)
-                } else {
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(spacing: 2) {
-                            ForEach(store.displayOrder(today: today)) { item in
-                                TodoRow(item: item, today: today, store: store, editor: editor)
-                                    .transition(.opacity.combined(with: .move(edge: .top)))
-                            }
-                        }
-                        .padding(.vertical, 6)
-                        .padding(.horizontal, 6)
-                    }
-                    .transition(.opacity)
+                    .buttonStyle(.plain)
                 }
+                .frame(width: 100, alignment: .leading)
+
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.ink.opacity(0.06))
+                    if editor.isEditing {
+                        TodoIslandEditor(editor: editor)
+                            .padding(8)
+                            .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                    } else if store.items.isEmpty {
+                        VStack(spacing: 6) {
+                            Image(systemName: "checklist")
+                                .font(.system(size: 24, weight: .medium))
+                                .foregroundStyle(Color.ink.opacity(0.35))
+                            Text("今天还没有安排")
+                                .font(.system(size: 11))
+                                .foregroundStyle(Color.ink.opacity(0.45))
+                        }
+                        .transition(.opacity)
+                    } else {
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(spacing: 2) {
+                                ForEach(store.displayOrder(today: today)) { item in
+                                    TodoRow(item: item, today: today, store: store, editor: editor)
+                                        .transition(.opacity.combined(with: .move(edge: .top)))
+                                }
+                            }
+                            .padding(.vertical, 6)
+                            .padding(.horizontal, 6)
+                        }
+                        .transition(.opacity)
+                    }
+                }
+                .animation(Motion.page, value: editor.isEditing)
             }
-            .animation(Motion.page, value: editor.isEditing)
         }
     }
 }

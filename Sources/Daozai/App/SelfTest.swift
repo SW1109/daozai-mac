@@ -622,11 +622,60 @@ enum SelfTest {
               && (try? QuotaInput.site("http://127.0.0.1:3000", allowLoopbackHTTP: true)) != nil)
 
         check("Antigravity：CLI 版本 ≥ 1.1.11 才支持只读报告", AntigravityQuota.supportsReport(Data("Antigravity CLI version v1.1.11+abc\n".utf8)) && !AntigravityQuota.supportsReport(Data("agy 1.1.10".utf8)))
-        let agReport = j(#"{"status":"SUCCESS","num_turns":0,"usage":{"total_tokens":0},"command":{"name":"usage","data":{"groups":[{"name":"Models","buckets":[{"id":"gemini-5h","remaining_fraction":0.4,"reset_time":"2030-01-01T08:24:11Z"},{"id":"3p-weekly","remaining_fraction":0.9},{"id":"gemini-weekly","disabled":true}]}]}}}"#) as? [String: Any] ?? [:]
+        check("Antigravity：候选路径覆盖 IDE 内置 CLI 的真实目录层级",
+              AntigravityQuota.candidatePaths.contains { $0.hasSuffix("/.antigravity/antigravity/bin/agy") }
+              && AntigravityQuota.candidatePaths.contains { $0.hasSuffix("/.antigravity-ide/antigravity-ide/bin/agy") })
+        check("Antigravity：诊断摘录优先取 ERROR 行、截短到 160 字以内",
+              AntigravityQuota.excerpt("I1201 ok\nERROR: logging before google.Init: mkdir /Users: file exists\nmore noise") == "ERROR: logging before google.Init: mkdir /Users: file exists"
+              && AntigravityQuota.excerpt("") == nil
+              && (AntigravityQuota.excerpt(String(repeating: "x", count: 300)) ?? "").count == 161)
+        let providerConflict = AntigravityQuota.Output(
+            code: 1,
+            stdout: Data(),
+            stderr: Data(#"modelProvider is set to "gemini" in settings.json, but the GEMINI_API_KEY environment variable is not set. Set GEMINI_API_KEY to your Gemini API key, or remove "modelProvider" from settings.json to use the default backend."#.utf8)
+        )
+        check("Antigravity：识别 settings.json 中 modelProvider 冲突并生成覆盖参数",
+              AntigravityQuota.isModelProviderConflict(providerConflict, nil)
+              && AntigravityQuota.reportArguments("usage", forceDefaultBackend: true).prefix(2) == ["--settings", #"{"modelProvider":""}"#]
+              && !AntigravityQuota.reportArguments("usage", forceDefaultBackend: false).contains("--settings"))
+        let agReport = j(#"{"status":"SUCCESS","num_turns":0,"usage":{"total_tokens":0},"command":{"name":"usage","data":{"groups":[{"name":"Models","buckets":[{"id":"gemini-5h","remaining_fraction":0.4,"reset_time":"2030-01-01T08:24:11Z"},{"id":"3p-weekly","remaining_fraction":0.9,"reset_time":"1970-01-01T00:00:00Z"},{"id":"gemini-weekly","disabled":true}]}]}}}"#) as? [String: Any] ?? [:]
         if let ag = try? AntigravityQuota.parseUsage(agReport) {
-            check("Antigravity：按剩余从低到高、停用的单列", ag.windows.map { $0.label } == ["Gemini 5 小时", "Claude/GPT 本周"] && ag.unavailable.count == 1)
+            check("Antigravity：按剩余从低到高、停用的单列、忽略 1970 占位重置时间",
+                  ag.windows.map { $0.label } == ["Gemini 5 小时", "Claude/GPT 本周"]
+                  && ag.windows[0].reset != nil && ag.windows[1].reset == nil && ag.unavailable.count == 1)
         } else { check("Antigravity 解析", false) }
         check("Antigravity：消耗了 token 的报告不认", AntigravityQuota.reportData(j(#"{"status":"SUCCESS","num_turns":0,"usage":{"total_tokens":5},"command":{"name":"usage","data":{}}}"#) as? [String: Any] ?? [:], "usage") == nil)
+
+        do {
+            let suite = "daozai-quota-order-\(UUID().uuidString)"
+            if let defaults = UserDefaults(suiteName: suite) {
+                let svc = QuotaService(defaults: defaults, persistCache: false)
+                let a = QuotaAccount(id: "a", provider: .codex, alias: "A", enabled: true, pinned: true)
+                let b = QuotaAccount(id: "b", provider: .antigravity, alias: "B", enabled: true, pinned: false)
+                let c = QuotaAccount(id: "c", provider: .deepSeek, alias: "C", enabled: true, pinned: false)
+                let snap = QuotaResult(snapshot: QuotaSnapshot(plan: "Pro", windows: [QuotaWindow(label: "5h", seconds: 18000, remaining: 80, reset: nil)]), owner: nil)
+                try? svc.add(a, secret: nil, result: snap)
+                try? svc.add(b, secret: nil, result: snap)
+                try? svc.add(c, secret: nil, result: snap)
+                svc.move("c", offset: -1)
+                svc.move("c", offset: -1)
+                let orderAfterMove = svc.visibleAccounts.map(\.id)
+                let pinnedID = svc.pinnedDisplay?.account.id
+                // 重载验证持久化顺序
+                let reloaded = QuotaService(defaults: defaults, persistCache: false)
+                if let saved = defaults.data(forKey: "quotaAccounts"),
+                   let decoded = try? JSONDecoder().decode([QuotaAccount].self, from: saved) {
+                    check("AI 额度展示顺序调整：按用户排序展示、持久化且保留常驻图钉优先",
+                          orderAfterMove == ["c", "a", "b"]
+                          && decoded.map(\.id) == ["c", "a", "b"]
+                          && pinnedID == "a")
+                } else {
+                    check("AI 额度展示顺序持久化", false)
+                }
+                _ = reloaded
+                defaults.removePersistentDomain(forName: suite)
+            }
+        }
 
         let local: [(String, [String])] = [("Codex", CodexQuota.candidatePaths), ("Kimi", KimiQuota.candidatePaths), ("Kiro", KiroQuota.candidatePaths),
                                            ("Claude Code", ["~/.claude.json", "~/.claude/.claude.json"]), ("Claude 桌面版", [ClaudeQuota.desktopConfigPath])]
@@ -971,10 +1020,68 @@ enum SelfTest {
         }
 
         print("▸ 皮肤")
-        check("五款皮肤", IslandSkin.allCases.count == 5 && IslandSkin.migrate("darkGlass") == .darkGlass && IslandSkin.migrate("cream") == .cream
-              && IslandSkin.migrate("removed") == .darkGlass)
-        check("浅色皮肤用深色文字", IslandPalette.for(.cream).light && IslandPalette.for(.glassLight).light
-              && !IslandPalette.for(.fluid).light && IslandPalette.for(.classicBlack).ink == Color.white)
+        check("八款皮肤", IslandSkin.allCases.count == 8 && IslandSkin.migrate("darkGlass") == .darkGlass && IslandSkin.migrate("cream") == .cream
+              && IslandSkin.migrate("liquidGlass") == .liquidGlass && IslandSkin.migrate("prismWave") == .prismWave
+              && IslandSkin.migrate("transparent") == .transparent && IslandSkin.migrate("removed") == .darkGlass)
+        check("浅色皮肤用深色文字、动态皮肤启用指针跟踪", IslandPalette.for(.cream).light && IslandPalette.for(.glassLight).light
+              && !IslandPalette.for(.fluid).light && !IslandPalette.for(.liquidGlass).light
+              && !IslandPalette.for(.prismWave).light && !IslandPalette.for(.transparent).light
+              && IslandSkin.liquidGlass.tracksPointer && IslandSkin.prismWave.tracksPointer && !IslandSkin.transparent.tracksPointer
+              && IslandPalette.for(.classicBlack).ink == Color.white)
+
+        print("▸ 音乐体验与歌词双控")
+        do {
+            let now = Date()
+            let sample = NowPlaying(
+                player: PlayerApp(bundleID: "com.netease.163music", name: "网易云音乐"),
+                origin: .mediaRemote, title: "晴天", artist: "周杰伦", album: "叶惠美",
+                isPlaying: true, duration: 269, position: 30, sampledAt: now
+            )
+            var guardState = PlaybackProgressGuard()
+            guardState.beginSeek(trackKey: sample.trackKey, target: 120, now: now)
+            var stale = sample
+            stale.position = 31
+            stale.sampledAt = now.addingTimeInterval(0.4)
+            guardState.reconcile(&stale, now: now.addingTimeInterval(0.4))
+            var caughtUp = sample
+            caughtUp.position = 121
+            caughtUp.sampledAt = now.addingTimeInterval(0.8)
+            guardState.reconcile(&caughtUp, now: now.addingTimeInterval(0.8))
+            check("拖动进度防回弹：未跟上前锁定目标，跟上后接回真实进度",
+                  stale.position == 120 && caughtUp.position == 121 && guardState.seekHold == nil)
+
+            guardState.beginSwitch(fromKey: sample.trackKey, now: now)
+            var oldTrack = sample
+            oldTrack.position = 95
+            guardState.reconcile(&oldTrack, now: now.addingTimeInterval(0.3))
+            var nextTrack = sample
+            nextTrack.title = "七里香"
+            nextTrack.position = 1.5
+            guardState.reconcile(&nextTrack, now: now.addingTimeInterval(0.5))
+            check("切歌进度归零：旧曲目回包不回弹，切到新曲目立即解除",
+                  oldTrack.position == 0 && nextTrack.position == 1.5 && guardState.switchHold == nil)
+
+            var paused = sample
+            paused.isPlaying = false
+            let loadingLine = LyricsService.collapsedText(state: .loading, track: sample, position: 10).line
+            let plainLine = LyricsService.collapsedText(state: .plain(Lyrics(lines: [LyricsLine(t: 0, text: "故事的小黄花")], synced: false)), track: sample, position: 10).line
+            let syncedLine = LyricsService.collapsedText(state: .synced(Lyrics(lines: [LyricsLine(t: 0, text: "故事的小黄花")], synced: true)), track: sample, position: 10).line
+            let pausedLine = LyricsService.collapsedText(state: .synced(Lyrics(lines: [LyricsLine(t: 0, text: "故事的小黄花")], synced: true)), track: paused, position: 10).line
+            check("收起态歌词：无同步歌词回退歌名，同步歌词就绪切回歌词，暂停收起",
+                  loadingLine == "晴天" && plainLine == "晴天" && syncedLine == "故事的小黄花" && pausedLine == nil)
+
+            let suite = "daozai-selftest-\(UUID().uuidString)"
+            if let defaults = UserDefaults(suiteName: suite) {
+                let p = Preferences(defaults: defaults)
+                p.collapsedLyricsPlacement = .belowNotch
+                p.toggleCollapsedLyrics()
+                let hiddenAfterToggle = p.collapsedLyricsPlacement == .hidden
+                p.toggleCollapsedLyrics()
+                let restoredAfterToggle = p.collapsedLyricsPlacement == .belowNotch
+                defaults.removePersistentDomain(forName: suite)
+                check("收起态单行歌词一键开关可恢复上次显示位置", hiddenAfterToggle && restoredAfterToggle)
+            }
+        }
 
         print("▸ 小岛交互")
         check("岛上每一页都能找到对应的设置", IslandPage.allCases.allSatisfy { page in

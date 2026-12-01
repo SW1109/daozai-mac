@@ -554,8 +554,8 @@ struct AppearanceSettings: View {
                     SettingsHint("有刘海的屏幕上，刘海本身是黑色的，浅色皮肤会在岛中间留出一块黑。", color: SettingsPalette.hint)
                 }
                 SettingsDivider()
-                SettingToggle("放歌时透出封面主色", detail: prefs.skin == .fluid ? "悬浮云本身就随封面换色，不受这个开关影响。" : "岛体左上角透出一点专辑封面的颜色，律动条也跟着变色，切歌时缓慢过渡。",
-                              isOn: $prefs.albumAmbientGlow, enabled: prefs.skin != .fluid)
+                SettingToggle("放歌时透出封面主色", detail: prefs.skin.usesOwnAmbient ? "「\(prefs.skin.title)」本身就内置封面氛围融合，不受这个开关影响。" : "岛体左上角透出一点专辑封面的颜色，律动条也跟着变色，切歌时缓慢过渡。",
+                              isOn: $prefs.albumAmbientGlow, enabled: !prefs.skin.usesOwnAmbient)
             }
 
             SettingsSection("形状") {
@@ -704,6 +704,54 @@ struct SkinPreview: View {
                 .environment(\.colorScheme, .dark)
                 .clipShape(shape)
                 .overlay(shape.stroke(Color.white.opacity(0.14), lineWidth: 0.8).clipShape(shape))
+            case .liquidGlass:
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    LinearGradient(colors: [Color.white.opacity(0.28), Color(red: 0.52, green: 0.90, blue: 0.86).opacity(0.14), Color(red: 0.08, green: 0.14, blue: 0.22).opacity(0.34)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                    RadialGradient(colors: [Color.white.opacity(0.38), Color(red: 0.62, green: 0.92, blue: 1.0).opacity(0.12), Color.clear],
+                                   center: UnitPoint(x: 0.26, y: 0.22), startRadius: 0, endRadius: 36)
+                }
+                .environment(\.colorScheme, .dark)
+                .clipShape(shape)
+                .overlay(
+                    shape.stroke(
+                        LinearGradient(colors: [Color.white.opacity(0.9), Color(red: 0.52, green: 0.90, blue: 0.86).opacity(0.55), Color.white.opacity(0.45)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        lineWidth: 1.0
+                    )
+                    .clipShape(shape)
+                )
+            case .prismWave:
+                ZStack {
+                    LinearGradient(colors: [Color(red: 0.02, green: 0.02, blue: 0.04), Color(red: 0.03, green: 0.04, blue: 0.08).opacity(0.86), Color(red: 0.06, green: 0.09, blue: 0.15).opacity(0.48)],
+                                   startPoint: .top, endPoint: .bottom)
+                    LinearGradient(colors: [Color(red: 0.34, green: 0.76, blue: 0.98), Color(red: 0.76, green: 0.52, blue: 0.92), Color(red: 0.96, green: 0.70, blue: 0.36)],
+                                   startPoint: .leading, endPoint: .trailing)
+                    .frame(height: 8)
+                    .blur(radius: 4)
+                    .offset(y: 11)
+                    Capsule()
+                        .fill(LinearGradient(colors: [.clear, .white.opacity(0.9), .clear], startPoint: .leading, endPoint: .trailing))
+                        .frame(width: 78, height: 1.6)
+                        .offset(y: 11)
+                }
+                .clipShape(shape)
+                .overlay(
+                    shape.stroke(
+                        LinearGradient(colors: [Color(red: 0.96, green: 0.68, blue: 0.34).opacity(0.75), Color.white.opacity(0.8), Color(red: 0.34, green: 0.76, blue: 0.98).opacity(0.8)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        lineWidth: 0.95
+                    )
+                    .clipShape(shape)
+                )
+            case .transparent:
+                shape
+                    .fill(Color.black.opacity(0.08))
+                    .overlay(
+                        shape.stroke(Color.white.opacity(0.32), style: StrokeStyle(lineWidth: 0.8, dash: [3, 2]))
+                            .clipShape(shape)
+                    )
             }
             // 一行示意文字，看看这个皮肤上的字是什么颜色。
             HStack(spacing: 5) {
@@ -714,6 +762,7 @@ struct SkinPreview: View {
                 Capsule().fill(palette.ink.opacity(0.25)).frame(width: 26, height: 3)
             }
             .foregroundStyle(palette.ink.opacity(0.9))
+            .shadow(color: skin == .transparent ? .black.opacity(0.55) : .clear, radius: 1.5, y: 0.5)
             .offset(y: 6)
         }
     }
@@ -1077,9 +1126,12 @@ struct MusicSettings: View {
                 SettingsDivider()
                 SettingToggle("切歌时弹出提示", detail: "刘海下方弹出一行歌名和歌手", isOn: $prefs.peekOnTrackChange)
                 SettingsDivider()
+                SettingToggle("音乐页显示歌词", detail: "也可以直接在音乐页内点「词」按钮随时切换显示或隐藏", isOn: $prefs.showMusicLyrics)
+                SettingsDivider()
                 SettingsRow("单行歌词") {
                     SettingsSegmented(selection: $prefs.collapsedLyricsPlacement, options: [(.menuBarLeft, "菜单栏左侧"), (.belowNotch, "刘海下方"), (.hidden, "不显示")])
                 }
+                SettingsHint("开启单行歌词后，正在查词或暂无同步歌词时先显示歌名，同步歌词就绪后自动切回歌词；暂停时自动收起。")
                 SettingsDivider()
                 SettingToggle("音乐页显示音量调节", detail: "「音乐」和 Spotify 调播放器自己的音量；其他播放器调系统音量（macOS 不能单独调其他应用的音量）", isOn: $prefs.musicVolumeControl)
             }

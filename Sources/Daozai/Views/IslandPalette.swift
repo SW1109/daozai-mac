@@ -48,7 +48,7 @@ struct IslandPalette: Equatable {
                                  inkNS: NSColor(srgbRed: 22 / 255, green: 22 / 255, blue: 26 / 255, alpha: 1),
                                  paperNS: .white,
                                  light: true, cacheToken: "glassLight")
-        case .classicBlack, .darkGlass, .fluid:
+        case .classicBlack, .darkGlass, .fluid, .liquidGlass, .prismWave, .transparent:
             return IslandPalette(ink: .white, paper: .black, inkNS: .white, paperNS: .black, light: false, cacheToken: "dark")
         }
     }

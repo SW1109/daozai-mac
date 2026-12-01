@@ -7,7 +7,8 @@ import SwiftUI
 struct MailPage: View {
     @ObservedObject var mail: MailService
     @ObservedObject var codes: CodeCenter
-    @ObservedObject var clock: ClockService
+    /// 不在整页订阅每秒时钟，避免顶部筛选下拉菜单和日期选择器每秒被重建关闭。
+    let clock: ClockService
 
     private static let blue = Color(red: 0.35, green: 0.62, blue: 1)
 
@@ -123,12 +124,12 @@ struct MailPage: View {
             }
             Menu {
                 Button("不限日期") { mail.receivedSince = nil }
-                Button("今天起") { mail.receivedSince = clock.now }
+                Button("今天起") { mail.receivedSince = Date() }
                 Button("最近 7 天") {
-                    mail.receivedSince = Calendar.current.date(byAdding: .day, value: -6, to: clock.now)
+                    mail.receivedSince = Calendar.current.date(byAdding: .day, value: -6, to: Date())
                 }
                 if mail.receivedSince == nil {
-                    Button("指定起始日期…") { mail.receivedSince = clock.now }
+                    Button("指定起始日期…") { mail.receivedSince = Date() }
                 }
             } label: {
                 Label(mail.receivedSince == nil ? "不限日期" : "起始日期", systemImage: "calendar")
@@ -139,7 +140,7 @@ struct MailPage: View {
 
             if mail.receivedSince != nil {
                 DatePicker("起始日期", selection: Binding(
-                    get: { mail.receivedSince ?? clock.now },
+                    get: { mail.receivedSince ?? Date() },
                     set: { mail.receivedSince = $0 }
                 ), displayedComponents: .date)
                 .datePickerStyle(.field)
@@ -209,28 +210,31 @@ struct MailPage: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 2) {
-                    ForEach(items) { item in
-                        let hidden = mail.codeHidden(item, now: clock.now)
-                        MailRow(item: item, unread: mail.isUnread(item), now: clock.now,
-                                copied: item.code != nil && codes.lastCopied == item.code,
-                                hidden: hidden, busy: mail.busy.contains(item.id),
-                                trashView: mail.showTrash,
-                                open: { mail.open(item) },
-                                copy: {
-                                    if let code = item.code {
-                                        codes.copy(code)
-                                        if hidden { mail.reveal(item) }
-                                    }
-                                },
-                                toggleRead: { mail.toggleRead(item) },
-                                trash: { withAnimation(Motion.page) { mail.moveToTrash(item) } },
-                                restore: { withAnimation(Motion.page) { mail.restore(item) } })
+            TimelineView(.periodic(from: .now, by: 15)) { context in
+                let now = context.date
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 2) {
+                        ForEach(items) { item in
+                            let hidden = mail.codeHidden(item, now: now)
+                            MailRow(item: item, unread: mail.isUnread(item), now: now,
+                                    copied: item.code != nil && codes.lastCopied == item.code,
+                                    hidden: hidden, busy: mail.busy.contains(item.id),
+                                    trashView: mail.showTrash,
+                                    open: { mail.open(item) },
+                                    copy: {
+                                        if let code = item.code {
+                                            codes.copy(code)
+                                            if hidden { mail.reveal(item) }
+                                        }
+                                    },
+                                    toggleRead: { mail.toggleRead(item) },
+                                    trash: { withAnimation(Motion.page) { mail.moveToTrash(item) } },
+                                    restore: { withAnimation(Motion.page) { mail.restore(item) } })
+                        }
                     }
+                    .padding(.bottom, 4)
+                    .animation(.spring(response: 0.35, dampingFraction: 0.85), value: items.map { $0.id })
                 }
-                .padding(.bottom, 4)
-                .animation(.spring(response: 0.35, dampingFraction: 0.85), value: items.map { $0.id })
             }
         }
     }

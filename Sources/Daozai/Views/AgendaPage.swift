@@ -11,7 +11,8 @@ extension Notification.Name {
 struct AgendaPage: View {
     @ObservedObject var calendar: CalendarService
     @ObservedObject var editor: EventEditor
-    @ObservedObject var clock: ClockService
+    /// 不在父级订阅每秒时钟，避免编辑日程时里面的下拉菜单和日期选择器每秒被重置。
+    let clock: ClockService
 
     var body: some View {
         switch calendar.access {

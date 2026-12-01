@@ -397,15 +397,16 @@ final class IslandWindowController {
         updateFluidGlow(mouse: mouse, frame: frame, inside: inside)
     }
 
-    /// 悬浮云皮肤：把鼠标位置换算成岛体局部坐标（左上角为原点），交给光晕层。其他皮肤不更新，免得白白重画。
+    /// 悬浮云 / 液态玻璃 / 虹彩光浪皮肤：把鼠标位置换算成岛体局部坐标（左上角为原点），交给动态光影层。其他皮肤不更新，免得白白重画。
     private func updateFluidGlow(mouse: CGPoint, frame: CGRect, inside: Bool) {
-        guard model.prefs.skin == .fluid, inside else {
+        guard model.prefs.skin.tracksPointer, inside else {
             model.fluidPointer.update(nil)
             return
         }
         let m = model.metrics
         let left = frame.midX + m.centerOffsetX - m.shapeWidth / 2
-        model.fluidPointer.update(CGPoint(x: mouse.x - left, y: frame.maxY - mouse.y))
+        let localY = model.dockMirrored ? (m.bodySize.height - (mouse.y - frame.minY)) : (frame.maxY - mouse.y)
+        model.fluidPointer.update(CGPoint(x: mouse.x - left, y: localY))
     }
 
     private func clickedElsewhere() {

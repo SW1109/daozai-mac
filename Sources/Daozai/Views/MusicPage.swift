@@ -1,49 +1,60 @@
 import SwiftUI
 
-/// 展开后的「音乐」页：左边封面、歌名、进度和播放控制，右边是同步滚动的歌词。
+/// 展开后的「音乐」页：支持独立控制展开页内滚动歌词与收起态单行歌词显示。
 struct MusicPage: View {
     @ObservedObject var player: NowPlayingService
     @ObservedObject var lyrics: LyricsService
     @ObservedObject var volume: VolumeControl
     @ObservedObject var prefs: Preferences
 
+    private var showLyrics: Bool { prefs.showMusicLyrics }
+    private var collapsedLyricsOn: Bool { prefs.collapsedLyricsPlacement != .hidden }
+
     var body: some View {
         if let track = player.current {
             HStack(spacing: 14) {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 10) {
-                        ArtworkView(image: player.artwork, size: 56, corner: 12)
+                VStack(alignment: .leading, spacing: showLyrics ? 8 : 10) {
+                    HStack(spacing: showLyrics ? 10 : 12) {
+                        ArtworkView(image: player.artwork, size: showLyrics ? 56 : 64, corner: showLyrics ? 12 : 14)
                             .id(track.trackKey)
                             .transition(.opacity.combined(with: .scale(scale: 0.85)))
                             .shadow(color: (player.ambientColor ?? .black).opacity(0.45), radius: 8, y: 3)
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: showLyrics ? 2 : 3) {
                             Text(track.displayTitle)
-                                .font(.system(size: 13.5, weight: .semibold))
+                                .font(.system(size: showLyrics ? 13.5 : 15, weight: .semibold))
                                 .lineLimit(1)
                             Text([track.artist, track.album].filter { !$0.isEmpty }.joined(separator: " · "))
-                                .font(.system(size: 11))
+                                .font(.system(size: showLyrics ? 11 : 12))
                                 .foregroundStyle(Color.ink.opacity(0.6))
                                 .lineLimit(1)
-                            Text(track.player.name)
-                                .font(.system(size: 9.5, weight: .medium))
-                                .foregroundStyle(Color.ink.opacity(0.38))
-                                .lineLimit(1)
+                            HStack(spacing: 6) {
+                                Text(track.player.name)
+                                    .font(.system(size: 9.5, weight: .medium))
+                                    .foregroundStyle(Color.ink.opacity(0.42))
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.85)
+                                Spacer(minLength: 2)
+                                lyricsToggles
+                            }
+                            .padding(.top, 1)
                         }
                         .id(track.trackKey)
                         .transition(.opacity.combined(with: .offset(y: 6)))
                     }
                     .animation(.spring(response: 0.4, dampingFraction: 0.82), value: track.trackKey)
 
-                    ProgressRow(track: track, glow: prefs.skin == .fluid ? (player.ambientColor ?? IslandSurface.neutral) : nil) { seconds in
-                        player.seek(to: seconds)
-                    }
+                    ProgressRow(
+                        track: track,
+                        player: player,
+                        glow: prefs.skin.usesProgressGlow ? (player.ambientColor ?? IslandSurface.neutral) : nil
+                    )
 
                     if prefs.musicVolumeControl {
-                        HStack(spacing: 8) {
-                            HStack(spacing: 10) {
-                                ControlButton(symbol: "backward.fill", size: 13) { player.send(.previous) }
-                                ControlButton(symbol: track.isPlaying ? "pause.fill" : "play.fill", size: 18) { player.send(.playPause) }
-                                ControlButton(symbol: "forward.fill", size: 13) { player.send(.next) }
+                        HStack(spacing: showLyrics ? 8 : 14) {
+                            HStack(spacing: showLyrics ? 10 : 14) {
+                                ControlButton(symbol: "backward.fill", size: showLyrics ? 13 : 14) { player.send(.previous) }
+                                ControlButton(symbol: track.isPlaying ? "pause.fill" : "play.fill", size: showLyrics ? 18 : 20) { player.send(.playPause) }
+                                ControlButton(symbol: "forward.fill", size: showLyrics ? 13 : 14) { player.send(.next) }
                             }
                             VolumeSlider(volume: volume)
                         }
@@ -54,24 +65,86 @@ struct MusicPage: View {
                         .onDisappear { volume.disappear() }
                         .onChange(of: track.player.bundleID) { _, bundleID in volume.attach(bundleID: bundleID) }
                     } else {
-                        HStack(spacing: 14) {
-                            ControlButton(symbol: "backward.fill", size: 13) { player.send(.previous) }
-                            ControlButton(symbol: track.isPlaying ? "pause.fill" : "play.fill", size: 18) { player.send(.playPause) }
-                            ControlButton(symbol: "forward.fill", size: 13) { player.send(.next) }
+                        HStack(spacing: showLyrics ? 14 : 20) {
+                            ControlButton(symbol: "backward.fill", size: showLyrics ? 13 : 15) { player.send(.previous) }
+                            ControlButton(symbol: track.isPlaying ? "pause.fill" : "play.fill", size: showLyrics ? 18 : 21) { player.send(.playPause) }
+                            ControlButton(symbol: "forward.fill", size: showLyrics ? 13 : 15) { player.send(.next) }
                         }
                         .frame(maxWidth: .infinity)
                     }
                 }
-                .frame(width: 196)
+                .frame(maxWidth: showLyrics ? 198 : 352)
 
-                LyricsPage(lyrics: lyrics, player: player, compact: true)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.ink.opacity(0.05)))
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                if showLyrics {
+                    LyricsPage(lyrics: lyrics, player: player, compact: true)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.ink.opacity(0.05)))
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .transition(.opacity.combined(with: .move(edge: .trailing)))
+                }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(.vertical, 4)
+            .animation(Motion.page, value: showLyrics)
         } else {
             EmptyMusicView(player: player)
+        }
+    }
+
+    /// 歌词双控按钮：左侧切换展开音乐页内的歌词区，右侧快捷开关收起态岛上单行歌词（右键可切换显示位置）。
+    private var lyricsToggles: some View {
+        HStack(spacing: 4) {
+            Button {
+                withAnimation(Motion.page) { prefs.showMusicLyrics.toggle() }
+            } label: {
+                Text("词")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(Color.ink.opacity(showLyrics ? 0.96 : 0.45))
+                    .frame(width: 20, height: 17)
+                    .background(Capsule().fill(Color.ink.opacity(showLyrics ? 0.18 : 0.06)))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressScaleStyle())
+            .accessibilityLabel(showLyrics ? "隐藏音乐页歌词" : "显示音乐页歌词")
+            .help(showLyrics ? "页内歌词：显示中（点按隐藏）" : "页内歌词：已隐藏（点按显示）")
+
+            Button {
+                withAnimation(Motion.page) { prefs.toggleCollapsedLyrics() }
+            } label: {
+                Image(systemName: collapsedLyricsOn ? "menubar.rectangle" : "rectangle.slash")
+                    .font(.system(size: 9.5, weight: .semibold))
+                    .foregroundStyle(Color.ink.opacity(collapsedLyricsOn ? 0.96 : 0.45))
+                    .frame(width: 22, height: 17)
+                    .background(Capsule().fill(Color.ink.opacity(collapsedLyricsOn ? 0.18 : 0.06)))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(PressScaleStyle())
+            .accessibilityLabel(collapsedLyricsOn ? "关闭收起态单行歌词" : "开启收起态单行歌词")
+            .help(collapsedLyricsHelp)
+            .contextMenu {
+                ForEach(CollapsedLyricsPlacement.allCases) { placement in
+                    Button {
+                        prefs.collapsedLyricsPlacement = placement
+                    } label: {
+                        if prefs.collapsedLyricsPlacement == placement {
+                            Label(placement.title, systemImage: "checkmark")
+                        } else {
+                            Text(placement.title)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private var collapsedLyricsHelp: String {
+        if prefs.minimalIsland {
+            return "岛上单行歌词：极简模式已暂停显示"
+        }
+        switch prefs.collapsedLyricsPlacement {
+        case .menuBarLeft: return "岛上单行歌词：菜单栏左侧（点按关闭，右键切换位置）"
+        case .belowNotch: return "岛上单行歌词：刘海下方（点按关闭，右键切换位置）"
+        case .hidden: return "岛上单行歌词：已关闭（点按开启，右键选择位置）"
         }
     }
 }
@@ -160,14 +233,13 @@ struct EmptyMusicView: View {
 
 struct ProgressRow: View {
     let track: NowPlaying
-    /// 悬浮云皮肤的追光颜色（封面主色）：已播放的部分带一道渐隐的光尾，头部有一团柔光。
+    @ObservedObject var player: NowPlayingService
+    /// 悬浮云/流光皮肤的追光颜色（封面主色）：已播放的部分带一道渐隐的光尾，头部有一团柔光。
     var glow: Color? = nil
-    /// 点击或拖动进度条后跳到的位置（秒）。为 nil 时进度条只显示不可操作。
-    var onSeek: ((Double) -> Void)?
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            let position = track.position(at: context.date)
+            let position = player.displayedPosition(for: track, at: context.date)
             let duration = track.duration ?? 0
             HStack(spacing: 8) {
                 Text(Formatters.duration(position))
@@ -198,10 +270,18 @@ struct ProgressRow: View {
                     .contentShape(Rectangle())
                     .gesture(
                         DragGesture(minimumDistance: 0)
-                            .onEnded { value in
-                                guard track.canSeek, let onSeek, proxy.size.width > 0 else { return }
+                            .onChanged { value in
+                                guard track.canSeek, proxy.size.width > 0 else { return }
                                 let fraction = min(max(value.location.x / proxy.size.width, 0), 1)
-                                onSeek(Double(fraction) * duration)
+                                player.updateScrub(seconds: Double(fraction) * duration)
+                            }
+                            .onEnded { value in
+                                guard track.canSeek, proxy.size.width > 0 else {
+                                    player.updateScrub(seconds: nil)
+                                    return
+                                }
+                                let fraction = min(max(value.location.x / proxy.size.width, 0), 1)
+                                player.seek(to: Double(fraction) * duration)
                             }
                     )
                 }

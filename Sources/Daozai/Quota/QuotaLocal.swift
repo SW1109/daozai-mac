@@ -495,19 +495,69 @@ function run(argv) {
 /// Antigravity：调用已登录的官方 CLI（agy）执行只读的 /usage、/credits 报告（对应上游 antigravity_quota）。
 enum AntigravityQuota {
     static var candidatePaths: [String] {
-        var paths = ["~/.local/bin/agy", "~/.agy/bin/agy", "~/.antigravity/bin/agy", "/opt/homebrew/bin/agy", "/usr/local/bin/agy"].map(expand)
+        // 固定路径按安装方式覆盖：独立安装包、IDE 内置 CLI（实测布局是 ~/.antigravity/antigravity/bin，
+        // 不是 ~/.antigravity/bin）、常见包管理器。
+        var paths = [
+            "~/.local/bin/agy", "~/.agy/bin/agy",
+            "~/.antigravity/bin/agy", "~/.antigravity/antigravity/bin/agy",
+            "~/.antigravity-ide/bin/agy", "~/.antigravity-ide/antigravity-ide/bin/agy",
+            "/opt/homebrew/bin/agy", "/usr/local/bin/agy",
+            "/Applications/Antigravity.app/Contents/Resources/app/bin/agy",
+        ].map(expand)
         for dir in (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator: ":") {
             paths.append(String(dir) + "/agy")
         }
         return paths
     }
 
+    /// GUI App 由 Finder / 登录项启动时，不会继承 .zshrc、.zprofile 里追加的 PATH（那些只在交互式/登录 shell 里生效），
+    /// 所以常驻路径表 + 当前环境变量 PATH 都扫不到时，再问一次用户自己的登录 shell「agy 到底在哪」——
+    /// 这和 VS Code「code」命令、Antigravity IDE 自己查找 CLI 的办法一样。5 秒超时，找不到就算了，不影响其它发现方式。
+    private static func resolveViaLoginShell() -> String? {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        process.arguments = ["-l", "-c", "command -v agy"]
+        process.standardInput = FileHandle.nullDevice
+        let out = Pipe()
+        process.standardOutput = out
+        process.standardError = FileHandle.nullDevice
+        let done = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in done.signal() }
+        do { try process.run() } catch { return nil }
+        // 读管道放在等待之前的后台线程：先调用 readDataToEndOfFile 再等退出，万一子进程卡住会连带卡死这里。
+        final class DataBox: @unchecked Sendable { var data = Data() }
+        let box = DataBox()
+        DispatchQueue.global().async { box.data = out.fileHandleForReading.readDataToEndOfFile() }
+        guard done.wait(timeout: .now() + 5) == .success else {
+            process.terminate()
+            return nil
+        }
+        guard process.terminationStatus == 0 else { return nil }
+        let text = String(decoding: box.data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(separator: "\n").first.map(String.init) ?? ""
+        guard text.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: text) else { return nil }
+        return text
+    }
+
     static func discover() -> String? {
-        candidatePaths.first { FileManager.default.isExecutableFile(atPath: $0) }
+        candidatePaths.first { FileManager.default.isExecutableFile(atPath: $0) } ?? resolveViaLoginShell()
     }
 
     struct Output { var code: Int32; var stdout: Data; var stderr: Data }
     private final class DataBox: @unchecked Sendable { var data = Data() }
+
+    /// GUI App 继承的环境变量常常比交互式终端里的「瘦」：没有 .zshrc/.zprofile 追加的 PATH，
+    /// 有些 CLI（包括 agy）靠这些目录找自己的依赖、靠 HOME 算日志目录，缺了可能产生跟终端里不一样的奇怪报错。
+    /// 这里补全常见安装目录，并显式带上 HOME，不依赖进程原本继承到的环境。
+    private static func environment() -> [String: String] {
+        var env = ProcessInfo.processInfo.environment
+        let extra = ["~/.local/bin", "~/.antigravity/antigravity/bin", "~/.antigravity-ide/antigravity-ide/bin",
+                     "/opt/homebrew/bin", "/usr/local/bin"].map(expand)
+        let existing = Set((env["PATH"] ?? "").split(separator: ":").map(String.init))
+        env["PATH"] = (extra.filter { !existing.contains($0) } + (env["PATH"].map { [$0] } ?? [])).joined(separator: ":")
+        if env["HOME"] == nil || env["HOME"]?.isEmpty == true { env["HOME"] = NSHomeDirectory() }
+        return env
+    }
 
     static func run(_ exe: String, _ arguments: [String], timeout: TimeInterval) async throws -> Output {
         try await withCheckedThrowingContinuation { continuation in
@@ -515,7 +565,9 @@ enum AntigravityQuota {
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: exe)
                 process.arguments = arguments
-                process.currentDirectoryURL = FileManager.default.temporaryDirectory
+                process.environment = environment()
+                // 不用临时目录：CLI 可能按当前目录猜测要创建的日志/缓存路径，家目录是它平时在终端里运行时最熟悉的环境。
+                process.currentDirectoryURL = URL(fileURLWithPath: NSHomeDirectory())
                 let out = Pipe(), err = Pipe()
                 process.standardOutput = out
                 process.standardError = err
@@ -559,15 +611,58 @@ enum AntigravityQuota {
         return (numbers[0], numbers[1], numbers[2]) >= (1, 1, 11)
     }
 
-    static func checkSettings() throws {
-        var files = [expand("~/.gemini/antigravity-cli/settings.json")]
+    private static func settingsDirectories() -> [String] {
+        var dirs = [expand("~/.gemini/antigravity-cli")]
         if let root = ProcessInfo.processInfo.environment["ANTIGRAVITY_HOME"], !root.isEmpty {
-            files += [root + "/settings.json", root + "/antigravity-cli/settings.json"]
+            dirs += [root, root + "/antigravity-cli"]
         }
-        for file in files where FileManager.default.fileExists(atPath: file) {
+        return dirs
+    }
+
+    static func checkSettings() throws {
+        for dir in settingsDirectories() {
+            let file = dir + "/settings.json"
+            guard FileManager.default.fileExists(atPath: file) else { continue }
             guard let settings = QJSON.read(file) as? [String: Any] else { throw QuotaFailure("无法核对 Antigravity CLI 的斜杠命令设置，请检查 CLI 设置", retry: 0) }
             if QJSON.bool(settings["disableSlashCommands"]) == true { throw QuotaFailure("请在 Antigravity CLI 启用斜杠命令后刷新", retry: 0) }
         }
+    }
+
+    /// 如果 settings.json 里把 modelProvider 固定成了第三方/独立提供方（如 "gemini"），
+    /// 但本机同时存在官方 OAuth 登录凭据（antigravity-oauth-token），
+    /// 直接调用 `agy /usage` 会因为缺少 GEMINI_API_KEY 等环境变量而拒跑。
+    /// 此时在本次只读查询中通过 `--settings '{"modelProvider":""}'` 临时切回默认后端，不改写用户的 settings.json。
+    private static func shouldForceDefaultBackend() -> Bool {
+        let fm = FileManager.default
+        for dir in settingsDirectories() {
+            let settingsFile = dir + "/settings.json"
+            let oauthFile = dir + "/antigravity-oauth-token"
+            guard fm.fileExists(atPath: settingsFile), fm.fileExists(atPath: oauthFile),
+                  let settings = QJSON.read(settingsFile) as? [String: Any],
+                  let provider = QJSON.string(settings["modelProvider"]), !provider.isEmpty else { continue }
+            return true
+        }
+        return false
+    }
+
+    static func isModelProviderConflict(_ output: Output, _ json: [String: Any]?) -> Bool {
+        let combined = [
+            String(decoding: output.stderr, as: UTF8.self),
+            String(decoding: output.stdout, as: UTF8.self),
+            QJSON.string(json?["error"]) ?? "",
+            QJSON.string(json?["response"]) ?? "",
+        ].joined(separator: "\n").lowercased()
+        guard combined.contains("modelprovider") else { return false }
+        return combined.contains("settings.json") || combined.contains("api_key") || combined.contains("default backend")
+    }
+
+    static func reportArguments(_ command: String, forceDefaultBackend: Bool) -> [String] {
+        var args: [String] = []
+        if forceDefaultBackend {
+            args += ["--settings", #"{"modelProvider":""}"#]
+        }
+        args += ["--disable-slash-commands=false", "-p", "/\(command)", "--output-format", "json"]
+        return args
     }
 
     enum Mode: String {
@@ -585,22 +680,58 @@ enum AntigravityQuota {
         func has(_ words: [String]) -> Bool { words.contains { text.contains($0) } }
         let unavailable = ["no quota", "not available", "not supported"]
         if has(["ai studio"]) && has(["api key", "gemini_api_key"]) { return .mode(.apiKey) }
+        if has(["modelprovider"]) && has(["api_key", "settings.json", "default backend"]) { return .mode(.apiKey) }
         if has(["workspace", "organization", "administrator"]) && has(["has disabled access", "access is disabled", "turned off access"]) { return .mode(.workspaceDenied) }
         if has(["pay-as-you-go", "pay as you go"]) && has(unavailable) { return .mode(.cloud) }
         if has(["enterprise", "business account"]) && has(unavailable) { return .mode(.enterprise) }
         if has(["workspace account"]) && has(unavailable) { return .mode(.workspace) }
         if has(["authentication required", "not logged in", "not signed in", "login required", "unauthenticated", "please sign in", "please authenticate"]) { return .login }
         if has(["too many requests", "resource_exhausted", "status code 429"]) { return .temporary("Antigravity 额度查询暂时受限") }
+        if let detail = excerpt(diagnostic) { return .temporary("暂未读到 Antigravity 额度：\(detail)") }
         return .temporary("暂未读到 Antigravity 额度，请稍后重试")
     }
 
-    static func report(_ exe: String, _ command: String) async throws -> [String: Any] {
-        let output = try await run(exe, ["--disable-slash-commands=false", "-p", "/\(command)", "--output-format", "json"], timeout: 20)
+    /// 从 CLI 的输出里挑一行最像「这是怎么回事」的话，截短后附在错误提示里，而不是只说一句「稍后重试」。
+    /// 优先找明显的报错行（ERROR / Error: 开头），没有就退回第一行非空内容。不标 private：自检要单独验证这个函数。
+    static func excerpt(_ diagnostic: String) -> String? {
+        let lines = diagnostic.split(separator: "\n", omittingEmptySubsequences: true).map { $0.trimmingCharacters(in: .whitespaces) }
+        guard !lines.isEmpty else { return nil }
+        let picked = lines.first { $0.uppercased().hasPrefix("ERROR") || $0.hasPrefix("Error:") } ?? lines.first { !$0.isEmpty }
+        guard var text = picked, !text.isEmpty else { return nil }
+        text = text.replacingOccurrences(of: "\t", with: " ")
+        if text.count > 160 { text = String(text.prefix(160)) + "…" }
+        return text
+    }
+
+    private static func parseReportOutput(_ output: Output) -> [String: Any]? {
         var data = output.stdout
         if data.starts(with: [0xEF, 0xBB, 0xBF]) { data = data.dropFirst(3) }
-        let json = QJSON.parse(data) as? [String: Any]
-        if output.code == 0, let json, reportData(json, command) != nil { return json }
-        throw classify(output, json)
+        return QJSON.parse(data) as? [String: Any]
+    }
+
+    static func report(_ exe: String, _ command: String) async throws -> [String: Any] {
+        let preferDefaultBackend = shouldForceDefaultBackend()
+        let first = try await run(exe, reportArguments(command, forceDefaultBackend: preferDefaultBackend), timeout: 20)
+        let firstJSON = parseReportOutput(first)
+        if first.code == 0, let firstJSON, reportData(firstJSON, command) != nil { return firstJSON }
+
+        // 两种回退场景：
+        // 1. 预判后带了 --settings 但旧版 CLI 不认识该参数时，回退不带 --settings 再试一次；
+        // 2. 默认调用遇到 settings.json 里 modelProvider 与缺少 API Key 冲突时，临时切回默认后端重试。
+        let shouldRetryWithToggle: Bool
+        if preferDefaultBackend {
+            let errText = String(decoding: first.stderr, as: UTF8.self).lowercased()
+            shouldRetryWithToggle = errText.contains("unknown flag") || errText.contains("flag provided but not defined") || errText.contains("--settings")
+        } else {
+            shouldRetryWithToggle = isModelProviderConflict(first, firstJSON)
+        }
+        if shouldRetryWithToggle {
+            let second = try await run(exe, reportArguments(command, forceDefaultBackend: !preferDefaultBackend), timeout: 20)
+            let secondJSON = parseReportOutput(second)
+            if second.code == 0, let secondJSON, reportData(secondJSON, command) != nil { return secondJSON }
+            throw classify(second, secondJSON)
+        }
+        throw classify(first, firstJSON)
     }
 
     static func reportData(_ report: [String: Any], _ name: String) -> [String: Any]? {
@@ -657,7 +788,8 @@ enum AntigravityQuota {
                 } else {
                     label = bucketName ?? id
                 }
-                let reset = QJSON.rfc3339(bucket["reset_time"])
+                // 满额未触发计时周期时 CLI 可能返回 1970-01-01T00:00:00Z 占位值，过滤掉避免显示成已过期。
+                let reset = QJSON.rfc3339(bucket["reset_time"]).flatMap { $0.timeIntervalSince1970 > 0 ? $0 : nil }
                 let disabled = QJSON.bool(bucket["disabled"]) == true
                 if !disabled, let fraction = QJSON.number(bucket["remaining_fraction"]), (0...1).contains(fraction) {
                     windows.append(QuotaWindow(label: label, seconds: seconds, remaining: fraction > 0 ? max(fraction * 100, 0.0001) : 0, reset: reset))

@@ -110,22 +110,28 @@ final class LyricsService: ObservableObject {
         updateLine()
     }
 
-    private func updateLine() {
-        guard case .synced(let lyrics) = state,
-              let track = player?.current,
-              let position = track.position(at: Date().addingTimeInterval(Self.lead)) else {
-            if lineIndex != nil { lineIndex = nil }
-            if collapsedLine != nil { collapsedLine = nil }
-            return
-        }
-        let index = lyrics.index(at: position)
-        if index != lineIndex { lineIndex = index }
-
-        var line: String?
-        if track.isPlaying {
+    /// 根据歌词状态与播放信息算出当前行号和收起态单行文字：
+    /// - 暂停时不显示收起态单行歌词；
+    /// - 播放中且有同步歌词和有效进度时显示当前句（前奏/间奏显示「♪」）；
+    /// - 播放中但正在查词、无同步歌词、只有纯文本歌词或读不到进度时，回退显示歌名（对应上游岛上歌词体验）。
+    static func collapsedText(state: State, track: NowPlaying?, position: Double?) -> (index: Int?, line: String?) {
+        guard let track else { return (nil, nil) }
+        if case .synced(let lyrics) = state, let position {
+            let index = lyrics.index(at: position)
+            guard track.isPlaying else { return (index, nil) }
             let text = index.map { lyrics.lines[$0].text.trimmingCharacters(in: .whitespaces) } ?? ""
-            line = text.isEmpty ? "♪" : text
+            return (index, text.isEmpty ? "♪" : text)
         }
-        if line != collapsedLine { collapsedLine = line }
+        guard track.isPlaying else { return (nil, nil) }
+        let title = track.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return (nil, title.isEmpty ? nil : title)
+    }
+
+    private func updateLine() {
+        let track = player?.current
+        let position = track?.position(at: Date().addingTimeInterval(Self.lead))
+        let resolved = Self.collapsedText(state: state, track: track, position: position)
+        if resolved.index != lineIndex { lineIndex = resolved.index }
+        if resolved.line != collapsedLine { collapsedLine = resolved.line }
     }
 }

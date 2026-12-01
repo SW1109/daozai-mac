@@ -22,14 +22,16 @@ enum DisplayMode: String, CaseIterable, Identifiable {
     }
 }
 
-/// 岛体外观皮肤。先只做两款：深色（和刘海融为一体）与毛玻璃（透出身后的桌面）。
-/// 岛体外观皮肤，和岛仔的五款一一对应（rawValue 沿用旧版，已保存的设置不受影响）。
+/// 岛体外观皮肤，涵盖岛仔五款内置皮肤及插件集市热门动态材质（rawValue 沿用旧版，已保存的设置不受影响）。
 enum IslandSkin: String, CaseIterable, Identifiable {
     case classicBlack
     case cream
     case glassLight
     case darkGlass
     case fluid
+    case liquidGlass
+    case prismWave
+    case transparent
 
     var id: String { rawValue }
 
@@ -40,6 +42,9 @@ enum IslandSkin: String, CaseIterable, Identifiable {
         case .glassLight: return "毛玻璃·浅"
         case .darkGlass: return "毛玻璃·深"
         case .fluid: return "悬浮云"
+        case .liquidGlass: return "液态玻璃"
+        case .prismWave: return "虹彩光浪"
+        case .transparent: return "透明标"
         }
     }
 
@@ -50,11 +55,23 @@ enum IslandSkin: String, CaseIterable, Identifiable {
         case .glassLight: return "浅色磨砂玻璃，透出桌面颜色，文字为深色"
         case .darkGlass: return "刘海一带保持纯黑，下方透出桌面"
         case .fluid: return "半透明灰底随封面换色，光晕跟随鼠标。作者：啵（@hanhb123）"
+        case .liquidGlass: return "水滴光学玻璃与晶边折射，高光随指针流动并带弹性形变。参考：轻九九九（@cayww）"
+        case .prismWave: return "收起静谧深黑，展开顶黑渐透叠加鸿蒙流光波浪与色散晶边。参考：iceGC（@mixicecream）"
+        case .transparent: return "收起时背景透明仅留图标文字，展开后恢复清晰深色玻璃底。参考：此间客"
         }
     }
 
     /// 浅色底：有刘海的屏幕上，刘海本身仍是黑色的，会显示成岛中间的一块黑。
     var isLight: Bool { self == .cream || self == .glassLight }
+
+    /// 需要跟随指针局部坐标驱动动态光影的皮肤。
+    var tracksPointer: Bool { self == .fluid || self == .liquidGlass || self == .prismWave }
+
+    /// 自身内置封面/流光氛围融合，不依赖外层默认封面光斑。
+    var usesOwnAmbient: Bool { self == .fluid || self == .prismWave }
+
+    /// 音乐进度条启用追光尾迹。
+    var usesProgressGlow: Bool { self == .fluid || self == .liquidGlass || self == .prismWave }
 
     /// 旧版本保存过的其他皮肤一律归到毛玻璃。
     static func migrate(_ raw: String?) -> IslandSkin {
@@ -274,6 +291,10 @@ final class Preferences: ObservableObject {
     @Published var musicVolumeControl: Bool {
         didSet { defaults.set(musicVolumeControl, forKey: Keys.musicVolumeControl) }
     }
+    /// 展开音乐页内显示右侧同步/滚动歌词区。
+    @Published var showMusicLyrics: Bool {
+        didSet { defaults.set(showMusicLyrics, forKey: Keys.showMusicLyrics) }
+    }
     /// 选了「岛仔表情」时，听歌也由岛仔来唱（不显示封面）。
     @Published var petSingsAlong: Bool {
         didSet { defaults.set(petSingsAlong, forKey: Keys.petSingsAlong) }
@@ -334,7 +355,24 @@ final class Preferences: ObservableObject {
         didSet { defaults.set(hideFromCapture, forKey: Keys.hideFromCapture) }
     }
     @Published var collapsedLyricsPlacement: CollapsedLyricsPlacement {
-        didSet { defaults.set(collapsedLyricsPlacement.rawValue, forKey: Keys.collapsedLyricsPlacement) }
+        didSet {
+            defaults.set(collapsedLyricsPlacement.rawValue, forKey: Keys.collapsedLyricsPlacement)
+            if collapsedLyricsPlacement != .hidden {
+                lastCollapsedLyricsPlacement = collapsedLyricsPlacement
+                defaults.set(collapsedLyricsPlacement.rawValue, forKey: Keys.lastCollapsedLyricsPlacement)
+            }
+        }
+    }
+    /// 记录最近一次开启收起态单行歌词时的位置，方便在音乐页一键开关后恢复原位置。
+    private(set) var lastCollapsedLyricsPlacement: CollapsedLyricsPlacement
+
+    /// 在音乐页快捷开关收起态单行歌词：开启时切为关闭，关闭时恢复上次选中的显示位置。
+    func toggleCollapsedLyrics() {
+        if collapsedLyricsPlacement == .hidden {
+            collapsedLyricsPlacement = lastCollapsedLyricsPlacement == .hidden ? .menuBarLeft : lastCollapsedLyricsPlacement
+        } else {
+            collapsedLyricsPlacement = .hidden
+        }
     }
     /// 展开页排序（IslandPage.rawValue 列表）。
     @Published var pageOrder: [String] {
@@ -429,6 +467,7 @@ final class Preferences: ObservableObject {
         static let peekOnNewMail = "peekOnNewMail"
         static let mailCodeOnly = "mailCodeOnly"
         static let musicVolumeControl = "musicVolumeControl"
+        static let showMusicLyrics = "showMusicLyrics"
         static let petSingsAlong = "petSingsAlong"
         static let clock12h = "clock12h"
         static let clockPeriod = "clockPeriod"
@@ -443,6 +482,7 @@ final class Preferences: ObservableObject {
         static let hideFromCapture = "hideFromCapture"
         static let showCollapsedLyrics = "showCollapsedLyrics"
         static let collapsedLyricsPlacement = "collapsedLyricsPlacement"
+        static let lastCollapsedLyricsPlacement = "lastCollapsedLyricsPlacement"
         static let pageOrder = "pageOrder"
         static let disabledPages = "disabledPages"
         static let hiddenSettingsPages = "hiddenSettingsPages"
@@ -503,6 +543,7 @@ final class Preferences: ObservableObject {
         peekOnNewMail = defaults.object(forKey: Keys.peekOnNewMail) as? Bool ?? true
         mailCodeOnly = defaults.object(forKey: Keys.mailCodeOnly) as? Bool ?? false
         musicVolumeControl = defaults.object(forKey: Keys.musicVolumeControl) as? Bool ?? true
+        showMusicLyrics = defaults.object(forKey: Keys.showMusicLyrics) as? Bool ?? true
         petSingsAlong = defaults.object(forKey: Keys.petSingsAlong) as? Bool ?? true
         clock12h = defaults.object(forKey: Keys.clock12h) as? Bool ?? false
         clockPeriod = defaults.object(forKey: Keys.clockPeriod) as? Int ?? 0
@@ -515,13 +556,23 @@ final class Preferences: ObservableObject {
         hoverDelay = defaults.object(forKey: Keys.hoverDelay) as? Double ?? 0.2
         leaveDelay = defaults.object(forKey: Keys.leaveDelay) as? Double ?? Layout.leaveDelay
         hideFromCapture = defaults.object(forKey: Keys.hideFromCapture) as? Bool ?? false
+        let initialPlacement: CollapsedLyricsPlacement
         if let savedPlacement = defaults.string(forKey: Keys.collapsedLyricsPlacement).flatMap(CollapsedLyricsPlacement.init(rawValue:)) {
-            collapsedLyricsPlacement = savedPlacement
+            initialPlacement = savedPlacement
         } else if defaults.object(forKey: Keys.showCollapsedLyrics) as? Bool == false {
-            collapsedLyricsPlacement = .hidden
+            initialPlacement = .hidden
         } else {
-            collapsedLyricsPlacement = .menuBarLeft
+            initialPlacement = .menuBarLeft
         }
+        let savedLast = defaults.string(forKey: Keys.lastCollapsedLyricsPlacement).flatMap(CollapsedLyricsPlacement.init(rawValue:))
+        if initialPlacement != .hidden {
+            lastCollapsedLyricsPlacement = initialPlacement
+        } else if let savedLast, savedLast != .hidden {
+            lastCollapsedLyricsPlacement = savedLast
+        } else {
+            lastCollapsedLyricsPlacement = .menuBarLeft
+        }
+        collapsedLyricsPlacement = initialPlacement
         pageOrder = Self.normalizedOrder(defaults.stringArray(forKey: Keys.pageOrder) ?? [])
         disabledPages = defaults.stringArray(forKey: Keys.disabledPages) ?? []
         hiddenSettingsPages = defaults.stringArray(forKey: Keys.hiddenSettingsPages) ?? []

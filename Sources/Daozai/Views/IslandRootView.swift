@@ -35,7 +35,7 @@ struct IslandRootView: View {
         }
         .frame(width: Layout.canvas.width, height: Layout.canvas.height, alignment: model.dockMirrored ? .bottom : .top)
         .opacity(model.fullscreenHidden && model.peek == nil ? 0 : 1)
-        .animation(model.isOpen ? Layout.openSpring : (model.hovering ? Motion.hover : Layout.closeSpring), value: metrics)
+        .animation(model.isOpen ? Layout.openSpring(for: prefs.skin) : (model.hovering ? Motion.hover : Layout.closeSpring(for: prefs.skin)), value: metrics)
         .animation(.easeInOut(duration: 0.2), value: model.fullscreenHidden)
         .animation(.easeInOut(duration: 0.15), value: model.showsAvoidanceHandle)
         .environment(\.colorScheme, IslandPalette.for(prefs.skin).scheme)
@@ -49,8 +49,8 @@ struct IslandRootView: View {
                 hasNotch: model.geometry.hasNotch,
                 isOpen: model.isOpen,
                 hovering: model.hovering,
-                // 悬浮云本身就是随封面换色的，不受「透出封面主色」开关影响。
-                ambientColor: (prefs.albumAmbientGlow || prefs.skin == .fluid) ? player.ambientColor : nil,
+                // 悬浮云和虹彩光浪自己处理封面主色；其他皮肤受「透出封面主色」开关控制。
+                ambientColor: (prefs.albumAmbientGlow || prefs.skin.usesOwnAmbient) ? player.ambientColor : nil,
                 fluidPointer: model.fluidPointer,
                 mirrorVertically: model.dockMirrored
             )
@@ -59,10 +59,31 @@ struct IslandRootView: View {
                 .frame(width: metrics.bodySize.width, height: metrics.bodySize.height, alignment: model.dockMirrored ? .bottom : .top)
                 // 换皮肤时整体重建一次，所有视图都换上新皮肤的文字颜色。
                 .id(prefs.skin)
+                .shadow(color: foregroundShadowColor, radius: foregroundShadowRadius, x: 0, y: foregroundShadowRadius > 0 ? 1 : 0)
                 .clipShape(IslandShape(flare: 0, flareHeight: 0.5, radius: metrics.radius, topLeft: metrics.topLeft, topRight: metrics.topRight,
                                        mirrorVertically: model.dockMirrored))
                 .contentShape(Rectangle())
                 .contextMenu { IslandContextMenu(model: model, prefs: prefs) }
+        }
+    }
+
+    /// 透明标（收起态）与液态玻璃前景加轻微暗投影，保证在浅色桌面或亮色网页顶栏上仍清晰易读。
+    private var foregroundShadowColor: Color {
+        switch prefs.skin {
+        case .transparent where !model.isOpen && model.peek == nil:
+            return .black.opacity(0.62)
+        case .liquidGlass:
+            return .black.opacity(0.32)
+        default:
+            return .clear
+        }
+    }
+
+    private var foregroundShadowRadius: CGFloat {
+        switch prefs.skin {
+        case .transparent where !model.isOpen && model.peek == nil: return 2.5
+        case .liquidGlass: return 1.5
+        default: return 0
         }
     }
 

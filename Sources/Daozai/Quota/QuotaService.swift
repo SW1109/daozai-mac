@@ -62,26 +62,40 @@ final class QuotaService: ObservableObject {
     var onLow: ((QuotaAccount, QuotaSnapshot) -> Void)?
 
     /// 额度低于 10% 时在刘海处提醒。
-    @Published var lowAlert: Bool = UserDefaults.standard.object(forKey: "quotaLowAlert") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(lowAlert, forKey: "quotaLowAlert") }
+    @Published var lowAlert: Bool = true {
+        didSet { defaults.set(lowAlert, forKey: "quotaLowAlert") }
     }
 
     private var nextRefresh: [String: Date] = [:]
     private var timer: Timer?
-    private let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+    private let persistCache: Bool
+
+    init(defaults: UserDefaults = .standard, persistCache: Bool = true) {
+        self.defaults = defaults
+        self.persistCache = persistCache
+        self.lowAlert = defaults.object(forKey: "quotaLowAlert") as? Bool ?? true
+    }
 
     private static var cacheURL: URL? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
             .appendingPathComponent("io.github.daozai.mac", isDirectory: true).appendingPathComponent("quota-cache.json")
     }
 
+    /// 展开「额度」页的账号列表：严格按用户在设置中调整的展示顺序呈现（所见即所得）。
     var visibleAccounts: [QuotaAccount] {
-        accounts.filter { $0.enabled }.sorted { a, b in a.pinned != b.pinned ? a.pinned : false }
+        accounts.filter { $0.enabled }
     }
 
-    /// 供收起态常驻显示：优先已置顶且有快照的账号，否则取第一个已启用且有快照的账号。
+    /// 供收起态常驻显示：优先已标记常驻（图钉）且有快照的账号（按展示顺序），否则取第一个已启用且有快照的账号。
     var pinnedDisplay: (account: QuotaAccount, snapshot: QuotaSnapshot)? {
-        for account in visibleAccounts {
+        let enabled = visibleAccounts
+        for account in enabled where account.pinned {
+            if let snapshot = snapshots[account.id], !snapshot.isEmpty {
+                return (account, snapshot)
+            }
+        }
+        for account in enabled {
             if let snapshot = snapshots[account.id], !snapshot.isEmpty {
                 return (account, snapshot)
             }
@@ -227,6 +241,15 @@ final class QuotaService: ObservableObject {
         save()
     }
 
+    /// 调整账号展示顺序（上移 offset = -1，下移 offset = 1），立即持久化并同步到岛上「额度」页。
+    func move(_ id: String, offset: Int) {
+        guard let from = accounts.firstIndex(where: { $0.id == id }) else { return }
+        let to = from + offset
+        guard accounts.indices.contains(to) else { return }
+        accounts.swapAt(from, to)
+        save()
+    }
+
     /// 已经添加过这个登录文件 / CLI / 站点 + 协议。
     func contains(provider: QuotaProvider, source: String) -> Bool {
         accounts.contains { $0.provider == provider && $0.source == source && !source.isEmpty }
@@ -264,7 +287,7 @@ final class QuotaService: ObservableObject {
     }
 
     private func saveCache() {
-        guard let url = Self.cacheURL else { return }
+        guard persistCache, let url = Self.cacheURL else { return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(snapshots) { try? data.write(to: url, options: .atomic) }
     }
@@ -458,7 +481,7 @@ final class QuotaAddForm: ObservableObject {
             if result == nil && f.claudeDesktop { _ = try await QuotaFetcher.fetch(account, previous: nil) }
             return (account, nil, result)
         case .antigravity:
-            let path = (f.path as NSString).expandingTildeInPath
+            let path = (f.path.trimmingCharacters(in: .whitespacesAndNewlines) as NSString).expandingTildeInPath
             guard FileManager.default.isExecutableFile(atPath: path) else { throw QuotaFailure("找不到 Antigravity CLI（agy），请先安装或填写它的路径", retry: 0) }
             account.source = path
             return (account, nil, try await QuotaFetcher.fetch(account, previous: nil))

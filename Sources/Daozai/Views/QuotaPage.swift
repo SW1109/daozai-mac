@@ -3,7 +3,8 @@ import SwiftUI
 /// 展开后的「额度」页：每个 AI 账号一行，周期额度画成圆环，余额类直接显示数字。
 struct QuotaPage: View {
     @ObservedObject var quota: QuotaService
-    @ObservedObject var clock: ClockService
+    /// 不订阅每秒心跳：改用 30 秒周期刷新相对时间，降低展开态重绘开销。
+    let clock: ClockService
 
     var body: some View {
         let accounts = quota.visibleAccounts
@@ -46,22 +47,24 @@ struct QuotaPage: View {
                     .foregroundStyle(Color.ink.opacity(0.6))
                     .help("全部刷新")
                 }
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(spacing: 5) {
-                        ForEach(accounts) { account in
-                            QuotaRow(
-                                account: account,
-                                snapshot: quota.snapshots[account.id],
-                                error: quota.errors[account.id],
-                                busy: quota.refreshing.contains(account.id),
-                                expanded: quota.expandedID == account.id,
-                                now: clock.now,
-                                onToggleExpand: {
-                                    withAnimation(.easeInOut(duration: 0.18)) {
-                                        quota.expandedID = quota.expandedID == account.id ? nil : account.id
+                TimelineView(.periodic(from: .now, by: 30)) { context in
+                    ScrollView(.vertical, showsIndicators: false) {
+                        VStack(spacing: 5) {
+                            ForEach(accounts) { account in
+                                QuotaRow(
+                                    account: account,
+                                    snapshot: quota.snapshots[account.id],
+                                    error: quota.errors[account.id],
+                                    busy: quota.refreshing.contains(account.id),
+                                    expanded: quota.expandedID == account.id,
+                                    now: context.date,
+                                    onToggleExpand: {
+                                        withAnimation(.easeInOut(duration: 0.18)) {
+                                            quota.expandedID = quota.expandedID == account.id ? nil : account.id
+                                        }
                                     }
-                                }
-                            )
+                                )
+                            }
                         }
                     }
                 }

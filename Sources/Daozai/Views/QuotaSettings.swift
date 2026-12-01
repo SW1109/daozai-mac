@@ -5,7 +5,8 @@ import SwiftUI
 struct QuotaSettings: View {
     @ObservedObject var quota: QuotaService
     @ObservedObject var form: QuotaAddForm
-    @ObservedObject var clock: ClockService
+    /// 不直接订阅每秒心跳：仅由行内副标题按 30 秒局部刷新相对时间，避免整页重绘打断菜单、配色子菜单与输入框。
+    let clock: ClockService
     @ObservedObject var scan: QuotaScanState
     @ObservedObject var editState: QuotaEditState
 
@@ -15,9 +16,21 @@ struct QuotaSettings: View {
                 if quota.accounts.isEmpty {
                     SettingsHint("还没有连接。可以先点「扫描本机登录」，自动找到 Codex、Kimi、Kiro、Claude、Antigravity 的登录。")
                 }
-                ForEach(quota.accounts) { account in
-                    if account.id != quota.accounts.first?.id { SettingsDivider() }
-                    QuotaAccountRow(account: account, quota: quota, editState: editState, now: clock.now)
+                let total = quota.accounts.count
+                ForEach(Array(quota.accounts.enumerated()), id: \.element.id) { index, account in
+                    if index > 0 { SettingsDivider() }
+                    QuotaAccountRow(
+                        account: account,
+                        index: index,
+                        total: total,
+                        quota: quota,
+                        editState: editState
+                    )
+                }
+                if total > 1 {
+                    SettingsHint("按这里从上到下的顺序在岛上「额度」页展示；带图钉的账号优先在收起态常驻显示，点左侧圆点可直接换配色。")
+                } else if total == 1 {
+                    SettingsHint("点左侧彩色圆点或右侧菜单里的「配色」可自定义圆环和标识颜色。")
                 }
                 if !quota.accounts.isEmpty { SettingsDivider() }
                 HStack {
@@ -74,11 +87,135 @@ final class QuotaEditState: ObservableObject {
     }
 }
 
+/// 仅负责按 30 秒局部刷新副标题里的「更新于 X 分钟前」，避免触发整行和菜单重绘。
+private struct QuotaAccountSubtitle: View {
+    let providerName: String
+    let enabled: Bool
+    let snapshot: QuotaSnapshot?
+    let error: String?
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            Text(text(now: context.date))
+                .font(.system(size: 11.5))
+                .foregroundStyle(error != nil ? SettingsPalette.warning : SettingsPalette.secondary)
+                .lineLimit(2)
+        }
+    }
+
+    private func text(now: Date) -> String {
+        var parts = [providerName]
+        if let error {
+            parts.append(error)
+        } else if let snapshot {
+            if !snapshot.plan.isEmpty { parts.append(snapshot.plan) }
+            parts.append(snapshot.summary)
+            parts.append("更新于 " + QuotaRow.ago(snapshot.at, now: now))
+        } else {
+            parts.append(enabled ? "等待刷新" : "已停用")
+        }
+        return parts.joined(separator: " · ")
+    }
+}
+
+/// 原生 AppKit 弹出菜单按钮：菜单弹出期间运行独立原生菜单跟踪循环，
+/// 完全不受 SwiftUI 后台刷新干扰，彻底避免嵌套「配色」子菜单悬停闪退。
+private struct NativeMenuButton<Content: View>: View {
+    let buildMenu: () -> NSMenu
+    let helpText: String
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        content()
+            .overlay(NativeMenuTrigger(buildMenu: buildMenu, helpText: helpText))
+    }
+}
+
+private struct NativeMenuTrigger: NSViewRepresentable {
+    let buildMenu: () -> NSMenu
+    let helpText: String
+
+    func makeCoordinator() -> Coordinator { Coordinator(buildMenu: buildMenu) }
+
+    func makeNSView(context: Context) -> NSButton {
+        let button = NSButton(title: "", target: context.coordinator, action: #selector(Coordinator.showMenu(_:)))
+        button.isBordered = false
+        button.isTransparent = true
+        button.toolTip = helpText
+        return button
+    }
+
+    func updateNSView(_ nsView: NSButton, context: Context) {
+        context.coordinator.buildMenu = buildMenu
+        nsView.toolTip = helpText
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var buildMenu: () -> NSMenu
+        private var retainedMenu: NSMenu?
+
+        init(buildMenu: @escaping () -> NSMenu) {
+            self.buildMenu = buildMenu
+        }
+
+        @objc func showMenu(_ sender: NSButton) {
+            let menu = buildMenu()
+            retainedMenu = menu
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 4), in: sender)
+            retainedMenu = nil
+        }
+    }
+}
+
+/// 给原生 NSMenuItem 挂载闭包的轻量代理，随菜单生命周期自动释放。
+@MainActor
+private final class MenuClosureItem: NSMenuItem {
+    private var handler: (() -> Void)?
+
+    init(title: String, symbol: String? = nil, dotColor: (Double, Double, Double)? = nil, checked: Bool = false, enabled: Bool = true, handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init(title: title, action: #selector(invoke), keyEquivalent: "")
+        self.target = self
+        self.state = checked ? .on : .off
+        self.isEnabled = enabled
+        if let dotColor {
+            self.image = Self.swatchImage(dotColor)
+        } else if let symbol {
+            self.image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+        }
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    @objc private func invoke() {
+        handler?()
+    }
+
+    private static func swatchImage(_ rgb: (Double, Double, Double)) -> NSImage {
+        let size = NSSize(width: 11, height: 11)
+        let image = NSImage(size: size, flipped: false) { rect in
+            let inset = rect.insetBy(dx: 1, dy: 1)
+            NSColor(srgbRed: rgb.0, green: rgb.1, blue: rgb.2, alpha: 1).setFill()
+            NSBezierPath(ovalIn: inset).fill()
+            NSColor.labelColor.withAlphaComponent(0.16).setStroke()
+            let stroke = NSBezierPath(ovalIn: inset.insetBy(dx: 0.3, dy: 0.3))
+            stroke.lineWidth = 0.6
+            stroke.stroke()
+            return true
+        }
+        image.isTemplate = false
+        return image
+    }
+}
+
 struct QuotaAccountRow: View {
     let account: QuotaAccount
+    let index: Int
+    let total: Int
     @ObservedObject var quota: QuotaService
     @ObservedObject var editState: QuotaEditState
-    let now: Date
 
     private var tintColor: Color {
         let c = account.displayTint
@@ -88,73 +225,73 @@ struct QuotaAccountRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .center, spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(tintColor.opacity(0.2))
-                    Circle().fill(tintColor).frame(width: 9, height: 9)
+                NativeMenuButton(buildMenu: { buildColorMenu() }, helpText: "点按更换配色") {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(tintColor.opacity(0.2))
+                        Circle().fill(tintColor).frame(width: 9, height: 9)
+                    }
+                    .frame(width: 26, height: 26)
                 }
-                .frame(width: 26, height: 26)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(account.alias)
                             .font(.system(size: 13, weight: .medium))
                             .foregroundStyle(SettingsPalette.primary)
                         if account.pinned {
-                            Image(systemName: "pin.fill").font(.caption2).foregroundStyle(.secondary)
+                            Image(systemName: "pin.fill")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .help("优先在收起态岛上常驻显示")
                         }
                     }
-                    Text(subtitle)
-                        .font(.system(size: 11.5))
-                        .foregroundStyle(quota.errors[account.id] != nil ? SettingsPalette.warning : SettingsPalette.secondary)
-                        .lineLimit(2)
+                    QuotaAccountSubtitle(
+                        providerName: account.provider.name,
+                        enabled: account.enabled,
+                        snapshot: quota.snapshots[account.id],
+                        error: quota.errors[account.id]
+                    )
                 }
                 Spacer()
                 if quota.refreshing.contains(account.id) {
                     ProgressView().controlSize(.small)
                 }
+                if total > 1 {
+                    HStack(spacing: 2) {
+                        Button {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
+                                quota.move(account.id, offset: -1)
+                            }
+                        } label: {
+                            Image(systemName: "chevron.up").frame(width: 20, height: 20)
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(index == 0)
+                        .help("上移展示顺序")
+
+                        Button {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
+                                quota.move(account.id, offset: 1)
+                            }
+                        } label: {
+                            Image(systemName: "chevron.down").frame(width: 20, height: 20)
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(index >= total - 1)
+                        .help("下移展示顺序")
+                    }
+                }
                 Toggle("", isOn: Binding(get: { account.enabled }, set: { quota.setEnabled($0, for: account.id) }))
                     .labelsHidden()
                     .toggleStyle(.switch)
                     .controlSize(.small)
-                Menu {
-                    Button("立即刷新") { quota.refresh(account.id) }
-                    Button("重命名…") { editState.begin(account) }
-                    Button(account.pinned ? "取消置顶" : "置顶") { quota.setPinned(!account.pinned, for: account.id) }
-                    Menu("配色") {
-                        Button {
-                            quota.setColor(nil, for: account.id)
-                        } label: {
-                            if account.customColor == nil {
-                                Label("跟随默认", systemImage: "checkmark")
-                            } else {
-                                Text("跟随默认")
-                            }
-                        }
-                        Divider()
-                        ForEach(QuotaColor.allCases) { color in
-                            Button {
-                                quota.setColor(color, for: account.id)
-                            } label: {
-                                if account.customColor == color {
-                                    Label(color.label, systemImage: "checkmark")
-                                } else {
-                                    Text(color.label)
-                                }
-                            }
-                        }
-                    }
-                    if !account.source.isEmpty, account.source.hasPrefix("/") {
-                        Button("在访达中显示") {
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: account.source)])
-                        }
-                    }
-                    Divider()
-                    Button("删除", role: .destructive) { quota.remove(account) }
-                } label: {
+                NativeMenuButton(buildMenu: { buildActionMenu() }, helpText: "更多操作") {
                     Image(systemName: "ellipsis.circle")
+                        .font(.system(size: 14))
+                        .foregroundStyle(SettingsPalette.secondary)
+                        .frame(width: 22, height: 22)
+                        .contentShape(Rectangle())
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
             }
 
             if editState.editingID == account.id {
@@ -173,18 +310,75 @@ struct QuotaAccountRow: View {
         }
     }
 
-    private var subtitle: String {
-        var parts = [account.provider.name]
-        if let error = quota.errors[account.id] {
-            parts.append(error)
-        } else if let snapshot = quota.snapshots[account.id] {
-            if !snapshot.plan.isEmpty { parts.append(snapshot.plan) }
-            parts.append(snapshot.summary)
-            parts.append("更新于 " + QuotaRow.ago(snapshot.at, now: now))
-        } else {
-            parts.append(account.enabled ? "等待刷新" : "已停用")
+    private func buildColorMenu() -> NSMenu {
+        let menu = NSMenu(title: "配色")
+        menu.autoenablesItems = false
+        menu.addItem(MenuClosureItem(
+            title: "跟随默认",
+            dotColor: account.provider.tint,
+            checked: account.customColor == nil
+        ) {
+            quota.setColor(nil, for: account.id)
+        })
+        menu.addItem(.separator())
+        for color in QuotaColor.allCases {
+            menu.addItem(MenuClosureItem(
+                title: color.label,
+                dotColor: color.rgb,
+                checked: account.customColor == color
+            ) {
+                quota.setColor(color, for: account.id)
+            })
         }
-        return parts.joined(separator: " · ")
+        return menu
+    }
+
+    private func buildActionMenu() -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.addItem(MenuClosureItem(title: "立即刷新", symbol: "arrow.clockwise") {
+            quota.refresh(account.id)
+        })
+        menu.addItem(MenuClosureItem(title: "重命名…", symbol: "pencil") {
+            editState.begin(account)
+        })
+        menu.addItem(MenuClosureItem(
+            title: account.pinned ? "取消常驻置顶" : "常驻置顶",
+            symbol: account.pinned ? "pin.slash" : "pin"
+        ) {
+            quota.setPinned(!account.pinned, for: account.id)
+        })
+
+        let colorItem = NSMenuItem(title: "配色", action: nil, keyEquivalent: "")
+        colorItem.submenu = buildColorMenu()
+        menu.addItem(colorItem)
+
+        if total > 1 {
+            menu.addItem(.separator())
+            menu.addItem(MenuClosureItem(title: "上移一位", symbol: "arrow.up", enabled: index > 0) {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
+                    quota.move(account.id, offset: -1)
+                }
+            })
+            menu.addItem(MenuClosureItem(title: "下移一位", symbol: "arrow.down", enabled: index < total - 1) {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
+                    quota.move(account.id, offset: 1)
+                }
+            })
+        }
+
+        if !account.source.isEmpty, account.source.hasPrefix("/") {
+            menu.addItem(.separator())
+            menu.addItem(MenuClosureItem(title: "在访达中显示", symbol: "folder") {
+                NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: account.source)])
+            })
+        }
+
+        menu.addItem(.separator())
+        menu.addItem(MenuClosureItem(title: "删除", symbol: "trash") {
+            quota.remove(account)
+        })
+        return menu
     }
 }
 
