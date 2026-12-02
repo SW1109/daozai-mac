@@ -46,7 +46,33 @@ enum QuotaFetcher {
     }
 }
 
-/// AI 额度：账号列表、定时刷新（每 5 分钟；失败按服务端建议退避）、本机登录扫描、连接新账号。
+/// 一次失败的退避状态。凭据问题必须由用户恢复，重启岛仔也不会自动再试。
+struct QuotaRetry: Codable {
+    let message: String
+    let attempts: Int
+    let automaticAt: Date?
+    let manualAt: Date
+
+    init(_ failure: QuotaFailure, after previous: QuotaRetry?, now: Date) {
+        message = failure.message
+        attempts = min((previous?.attempts ?? 0) + 1, 4)
+        let delays = [600, 1200, 2400, 3600]
+        let delay = max(failure.retryAfter, delays[attempts - 1])
+        automaticAt = failure.retryAfter == 0 ? nil : now.addingTimeInterval(TimeInterval(delay))
+        manualAt = now.addingTimeInterval(TimeInterval(failure.rateLimited ? delay : 30))
+    }
+
+    func permitsRefresh(manual: Bool, now: Date) -> Bool {
+        if manual { return manualAt <= now }
+        return automaticAt.map { $0 <= now } ?? false
+    }
+
+    var detail: String {
+        message + (automaticAt == nil ? " · 已暂停自动刷新" : " · 已延后自动重试")
+    }
+}
+
+/// AI 额度：账号列表、定时刷新、本机登录扫描、连接新账号。
 @MainActor
 final class QuotaService: ObservableObject {
     static let interval: TimeInterval = 300
@@ -67,6 +93,9 @@ final class QuotaService: ObservableObject {
     }
 
     private var nextRefresh: [String: Date] = [:]
+    private var retries: [String: QuotaRetry] = [:]
+    private var requests: [String: UUID] = [:]
+    private var networkConnected: Bool?
     private var timer: Timer?
     private let defaults: UserDefaults
     private let persistCache: Bool
@@ -107,8 +136,13 @@ final class QuotaService: ObservableObject {
         if let data = defaults.data(forKey: "quotaAccounts"), let saved = try? JSONDecoder().decode([QuotaAccount].self, from: data) {
             accounts = saved
         }
-        if let url = Self.cacheURL, let data = try? Data(contentsOf: url), let cached = try? JSONDecoder().decode([String: QuotaSnapshot].self, from: data) {
+        if persistCache, let url = Self.cacheURL, let data = try? Data(contentsOf: url), let cached = try? JSONDecoder().decode([String: QuotaSnapshot].self, from: data) {
             snapshots = cached.filter { key, _ in accounts.contains { $0.id == key } }
+        }
+        if let data = defaults.data(forKey: "quotaRetries"),
+           let saved = try? JSONDecoder().decode([String: QuotaRetry].self, from: data) {
+            retries = saved.filter { id, _ in accounts.contains { $0.id == id } }
+            errors = retries.mapValues(\.detail)
         }
         // 第一次运行：自动扫描本机已登录的工具，省去手动添加。
         if defaults.object(forKey: "quotaDiscovered") == nil {
@@ -127,46 +161,86 @@ final class QuotaService: ObservableObject {
     func stop() {
         timer?.invalidate()
         timer = nil
+        requests.removeAll()
+        refreshing.removeAll()
+        networkConnected = nil
     }
 
     // MARK: - 刷新
 
-    func refreshDue() {
-        let now = Date()
-        for account in accounts where account.enabled && (nextRefresh[account.id] ?? .distantPast) <= now {
-            refresh(account.id)
+    func updateConnectivity(_ connected: Bool) {
+        guard networkConnected != connected else { return }
+        networkConnected = connected
+        if connected {
+            for account in accounts where account.enabled && errors[account.id] == Self.offlineMessage {
+                errors[account.id] = retries[account.id]?.detail
+            }
+            refreshDue()
+        } else {
+            for account in accounts where account.enabled && Self.requiresNetwork(account) {
+                if let retry = retries[account.id], retry.automaticAt == nil { continue }
+                errors[account.id] = Self.offlineMessage
+            }
         }
     }
 
-    /// 手动刷新：忽略退避（但仍然不会同时对一个账号发两次请求）。
+    private static let offlineMessage = "网络已断开 · 恢复连接后再更新"
+
+    private static func requiresNetwork(_ account: QuotaAccount) -> Bool {
+        if account.provider == .claude || account.provider == .zcode { return false }
+        if account.provider == .relayCustom, let host = URLComponents(string: account.source)?.host?.lowercased() {
+            return !["localhost", "127.0.0.1", "::1", "[::1]"].contains(host)
+        }
+        return true
+    }
+
+    func refreshDue() {
+        for account in accounts where account.enabled { refresh(account.id, manual: false) }
+    }
+
     func refreshAll() {
         for account in accounts where account.enabled { refresh(account.id) }
     }
 
-    func refresh(_ id: String) {
-        guard let account = accounts.first(where: { $0.id == id }), account.enabled, !refreshing.contains(id) else { return }
+    func refresh(_ id: String, manual: Bool = true) {
+        guard let account = accounts.first(where: { $0.id == id }), account.enabled, requests[id] == nil else { return }
+        let now = Date()
+        if let retry = retries[id], !retry.permitsRefresh(manual: manual, now: now) { return }
+        if !manual, (nextRefresh[id] ?? .distantPast) > now { return }
+        if Self.requiresNetwork(account), networkConnected != true {
+            if networkConnected == false { errors[id] = Self.offlineMessage }
+            return
+        }
+        let request = UUID()
+        requests[id] = request
         refreshing.insert(id)
         let previous = snapshots[id]
         Task {
             do {
                 let result = try await QuotaFetcher.fetch(account, previous: previous)
+                guard finishRequest(id, request) else { return }
                 finish(id, result: result)
-            } catch let failure as QuotaFailure {
-                finish(id, failure: failure)
-            } catch is CancellationError {
-                refreshing.remove(id)
             } catch {
-                finish(id, failure: QuotaFailure(error.localizedDescription))
+                guard finishRequest(id, request), !(error is CancellationError) else { return }
+                finish(id, failure: error as? QuotaFailure ?? QuotaFailure("额度查询失败，请检查连接后重试"))
             }
         }
     }
 
-    private func finish(_ id: String, result: QuotaResult) {
+    // 已发出的查询结束前仍占用该账号，快速关闭再开启也不会并发查询。
+    private func finishRequest(_ id: String, _ request: UUID) -> Bool {
+        guard requests[id] == request else { return false }
+        requests[id] = nil
         refreshing.remove(id)
+        return accounts.contains { $0.id == id && $0.enabled }
+    }
+
+    private func finish(_ id: String, result: QuotaResult) {
         guard let index = accounts.firstIndex(where: { $0.id == id }) else { return }
         let before = snapshots[id]?.lowest
         snapshots[id] = result.snapshot
-        errors[id] = nil
+        if retries.removeValue(forKey: id) != nil { saveRetries() }
+        errors[id] = Self.requiresNetwork(accounts[index]) && networkConnected == false ? Self.offlineMessage : nil
         nextRefresh[id] = Date().addingTimeInterval(Self.interval)
         if accounts[index].owner == nil, let owner = result.owner {
             accounts[index].owner = owner
@@ -179,10 +253,14 @@ final class QuotaService: ObservableObject {
     }
 
     private func finish(_ id: String, failure: QuotaFailure) {
-        refreshing.remove(id)
-        errors[id] = failure.message
-        // 需要用户处理的错误（retry 0）也不要一直重试，一小时后再看一次（用户可能已经重新登录了）。
-        nextRefresh[id] = Date().addingTimeInterval(TimeInterval(failure.retryAfter > 0 ? max(failure.retryAfter, 30) : 3600))
+        let retry = QuotaRetry(failure, after: retries[id], now: Date())
+        retries[id] = retry
+        errors[id] = retry.detail
+        saveRetries()
+    }
+
+    private func saveRetries() {
+        if let data = try? JSONEncoder().encode(retries) { defaults.set(data, forKey: "quotaRetries") }
     }
 
     // MARK: - 账号管理
@@ -203,7 +281,7 @@ final class QuotaService: ObservableObject {
         }
         save()
         saveCache()
-        if result == nil { refresh(account.id) }
+        if result == nil { refresh(account.id, manual: false) }
     }
 
     func remove(_ account: QuotaAccount) {
@@ -211,15 +289,22 @@ final class QuotaService: ObservableObject {
         accounts.removeAll { $0.id == account.id }
         snapshots[account.id] = nil
         errors[account.id] = nil
+        nextRefresh[account.id] = nil
+        requests[account.id] = nil
+        refreshing.remove(account.id)
+        if retries.removeValue(forKey: account.id) != nil { saveRetries() }
         save()
         saveCache()
     }
 
     func setEnabled(_ enabled: Bool, for id: String) {
         guard let index = accounts.firstIndex(where: { $0.id == id }) else { return }
+        guard accounts[index].enabled != enabled else { return }
         accounts[index].enabled = enabled
         save()
-        if enabled { refresh(id) }
+        if enabled {
+            refresh(id)
+        }
     }
 
     func setPinned(_ pinned: Bool, for id: String) {

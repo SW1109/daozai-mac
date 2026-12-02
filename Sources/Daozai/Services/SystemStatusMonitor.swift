@@ -18,6 +18,7 @@ final class SystemStatusMonitor {
     }
 
     var onEvent: ((Event) -> Void)?
+    var onConnectivity: ((Bool) -> Void)?
 
     private let volumeMonitor = VolumeMonitor()
     private let keyboardMonitor = KeyboardInputMonitor()
@@ -31,6 +32,7 @@ final class SystemStatusMonitor {
         keyboardMonitor.onInputSource = { [weak self] name in self?.onEvent?(.inputSource(name: name)) }
         keyboardMonitor.start()
 
+        networkMonitor.onConnectivity = { [weak self] connected in self?.onConnectivity?(connected) }
         networkMonitor.onChange = { [weak self] connected, label in
             self?.onEvent?(.network(connected: connected, kindLabel: label))
         }
@@ -346,6 +348,7 @@ private final class NetworkMonitor {
     }
 
     var onChange: ((Bool, String) -> Void)?
+    var onConnectivity: ((Bool) -> Void)?
 
     private let queue = DispatchQueue(label: "daozai.network", qos: .utility)
     private var monitor: NWPathMonitor?
@@ -376,6 +379,7 @@ private final class NetworkMonitor {
     private func apply(_ next: State) {
         guard let baseline else {
             self.baseline = next
+            onConnectivity?(next.connected)
             return
         }
         pendingWork?.cancel()
@@ -388,6 +392,7 @@ private final class NetworkMonitor {
             MainActor.assumeIsolated {
                 guard let self, next != self.baseline else { return }
                 self.baseline = next
+                self.onConnectivity?(next.connected)
                 self.onChange?(next.connected, next.kindLabel)
             }
         }

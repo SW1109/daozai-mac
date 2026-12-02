@@ -219,10 +219,12 @@ struct QuotaFailure: Error, Equatable {
     var message: String
     /// 多少秒后再自动重试；0 表示需要用户处理（重新登录、换 Key），不自动重试。
     var retryAfter: Int
+    var rateLimited: Bool
 
-    init(_ message: String, retry: Int = 60) {
+    init(_ message: String, retry: Int = 60, rateLimited: Bool = false) {
         self.message = message
         retryAfter = retry
+        self.rateLimited = rateLimited
     }
 }
 

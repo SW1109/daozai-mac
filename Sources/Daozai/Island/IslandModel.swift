@@ -227,6 +227,7 @@ final class IslandModel: ObservableObject {
         quota.onLow = { [weak self] account, snapshot in self?.quotaLow(account, snapshot) }
         quota.start()
         system.onEvent = { [weak self] event in self?.systemEvent(event) }
+        system.onConnectivity = { [weak self] connected in self?.quota.updateConnectivity(connected) }
         system.start()
 
         todos.onDue = { [weak self] item in self?.todoDue(item) }

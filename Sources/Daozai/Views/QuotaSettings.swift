@@ -58,7 +58,7 @@ struct QuotaSettings: View {
 
             SettingsSection("提醒") {
                 SettingToggle("额度低于 10% 时在刘海处提醒", isOn: $quota.lowAlert)
-                SettingsHint("每 5 分钟刷新一次；服务端要求限流或登录失效时会自动放慢。所有凭据统一存放在单条「岛仔凭据保险箱」钥匙串记录中，多个账号也只需授权一次（建议点「始终允许」）；登录文件只读，不会续期或改写。")
+                SettingsHint("正常每 5 分钟刷新。网络失败会延后重试，登录失效时暂停该账号。重新登录后可在账号菜单里点「立即刷新」。各账号凭据保存在「岛仔凭据保险箱」。")
             }
         }
     }
@@ -100,19 +100,23 @@ private struct QuotaAccountSubtitle: View {
                 .font(.system(size: 11.5))
                 .foregroundStyle(error != nil ? SettingsPalette.warning : SettingsPalette.secondary)
                 .lineLimit(2)
+                .help(text(now: context.date))
         }
     }
 
     private func text(now: Date) -> String {
         var parts = [providerName]
-        if let error {
+        if !enabled {
+            parts.append("已停用")
+        } else if let error {
             parts.append(error)
+            if let snapshot { parts.append("上次数据 " + QuotaRow.ago(snapshot.at, now: now)) }
         } else if let snapshot {
             if !snapshot.plan.isEmpty { parts.append(snapshot.plan) }
             parts.append(snapshot.summary)
             parts.append("更新于 " + QuotaRow.ago(snapshot.at, now: now))
         } else {
-            parts.append(enabled ? "等待刷新" : "已停用")
+            parts.append("等待刷新")
         }
         return parts.joined(separator: " · ")
     }

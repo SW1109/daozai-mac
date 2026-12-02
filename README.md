@@ -22,6 +22,8 @@
 
 下图来自 Mac 版界面，邮件、歌词、账号和系统读数均为演示数据。
 
+**v0.21.3 额度查询修复。** Antigravity 后台查询会拦截浏览器启动。联网失败时延后重试，登录失效时暂停该账号的自动查询。额度页保留上次读数并显示失败原因。[发布说明](https://github.com/SW1109/daozai-mac/releases/tag/v0.21.3)
+
 ### v0.21.1 – v0.21.2 新增
 
 - **三款动态主题皮肤。** 新增「液态玻璃」（原生水滴光学层与指针动态折射）、「虹彩光浪」（黑曜石渐透与双层五色流光波浪）与「透明标」（收起全透明）。
@@ -210,7 +212,7 @@ make install       # 打包、装进「应用程序」、替换并重启正在�
   - 短信：iPhone 打开「短信转发」后，读取 Mac「信息」里的短信（需要完全磁盘访问权限，默认关闭）。
   - 识别算法原样移植自岛仔 `otp.rs`（加权打分，门槛 65 分，宁可漏不可错），岛仔原有的 60 多条测试用例都在 `make selftest` 里。
   - 新验证码在刘海处弹出 15 秒，点按复制；也可以设成自动复制。复制时标记为敏感内容，剪贴板管理工具一般不会记录。「验证码」页保留最近 8 条。
-- **AI 额度**：岛仔支持的 19 个来源全部移植——Codex、Claude（Claude Code / 桌面版）、Kimi、Kiro、Gemini、Antigravity、Grok Bot、WorkBuddy、豆包、DeepSeek、GLM（含 ZCode 用户）、MiniMax、OpenCode Go，以及中转站的 New API、One API、Sub2API、通用余额、自定义查询脚本（兼容 CC Switch）。「额度」页每个账号一行，5 小时 / 每周等周期额度画成圆环，余额类显示金额或积分；低于 10% 时刘海处提醒。每 5 分钟刷新，限流或登录失效时自动放慢。
+- **AI 额度**：岛仔支持的 19 个来源全部移植——Codex、Claude（Claude Code / 桌面版）、Kimi、Kiro、Gemini、Antigravity、Grok Bot、WorkBuddy、豆包、DeepSeek、GLM（含 ZCode 用户）、MiniMax、OpenCode Go，以及中转站的 New API、One API、Sub2API、通用余额、自定义查询脚本（兼容 CC Switch）。「额度」页每个账号一行，周期额度用圆环显示，余额类显示金额或积分。低于 10% 时刘海处提醒。正常每 5 分钟刷新，网络失败时延后重试，登录失效后暂停自动查询。
   - 本机登录（只读，不续期、不改写）：Codex `~/.codex/auth.json`、Kimi `~/.kimi/credentials/kimi-code.json`、Kiro `~/.aws/sso/cache/kiro-auth-token.json`、Claude 桌面版的本地用量记录、Antigravity CLI（`agy`）。第一次启动自动扫描。
   - Claude Code：岛仔不读它的登录令牌。在设置里点「配置 Claude Code 状态栏」，会写入一个用系统自带 JavaScript 运行的小脚本，Claude Code 每次刷新状态栏时把它提供的额度写到 `~/.claude/daozai-usage.json`。已有别的状态栏配置时不会覆盖，可以自己在那个命令里写同样格式的文件：`{"version":1,"account":"<accountUuid>","organization":"<organizationUuid>","at":<秒>,"rate_limits":{"five_hour":{"used_percentage":12,"resets_at":<秒>},"seven_day":{...}}}`。
   - API Key（DeepSeek、GLM、MiniMax、OpenCode Go、中转站）、Cookie（Gemini、豆包）、浏览器授权（Grok Bot、WorkBuddy）只存在本机钥匙串。GLM、MiniMax 要手选地区，Key 不会跨区重试；中转站的 Key 只发给你填写的站点，不跟随重定向。

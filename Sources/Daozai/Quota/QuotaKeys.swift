@@ -96,7 +96,7 @@ enum PlanQuota {
         case 1315?: return QuotaFailure("GLM 密钥类型不匹配，请使用当前地区 Coding Plan 的套餐 Key", retry: 60)
         case 1311?: return QuotaFailure("GLM 套餐权限不足，请在所选地区控制台核对套餐权益", retry: 60)
         case 1113?: return QuotaFailure("GLM 账号当前欠费，请在所选地区控制台核对账户状态", retry: 60)
-        case 429?, 1302?: return QuotaFailure("GLM 额度查询过于频繁，请稍后重试", retry: 180)
+        case 429?, 1302?: return QuotaFailure("GLM 额度查询过于频繁", retry: 180, rateLimited: true)
         case 1305?: return QuotaFailure("GLM 服务当前繁忙，请稍后重试", retry: 180)
         case 1308?, 1310?, 1316?, 1317?, 1318?, 1319?, 1320?, 1321?: return QuotaFailure("GLM 当前套餐额度已用尽，请在控制台查看恢复时间", retry: 180)
         default: break
@@ -110,7 +110,7 @@ enum PlanQuota {
         switch http {
         case 401?: return QuotaFailure("GLM 密钥认证失败，请核对 Key、有效期及所选地区", retry: 0)
         case 403?: return QuotaFailure("GLM 额度查询被拒绝（403），请检查账号权限、地区和网络访问情况", retry: 60)
-        case 429?: return QuotaFailure("GLM 额度查询过于频繁，请稍后重试", retry: 180)
+        case 429?: return QuotaFailure("GLM 额度查询过于频繁", retry: 180, rateLimited: true)
         case let status?: return QuotaFailure("GLM 额度服务暂不可用（HTTP \(status)），请稍后重试", retry: 30)
         case nil:
             if let code, code < 10000 { return QuotaFailure("GLM 额度查询失败（业务码 \(code)），请到所选地区控制台核对套餐状态", retry: 30) }

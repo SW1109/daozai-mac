@@ -637,10 +637,37 @@ enum SelfTest {
         check("Antigravity：候选路径覆盖 IDE 内置 CLI 的真实目录层级",
               AntigravityQuota.candidatePaths.contains { $0.hasSuffix("/.antigravity/antigravity/bin/agy") }
               && AntigravityQuota.candidatePaths.contains { $0.hasSuffix("/.antigravity-ide/antigravity-ide/bin/agy") })
-        check("Antigravity：诊断摘录优先取 ERROR 行、截短到 160 字以内",
-              AntigravityQuota.excerpt("I1201 ok\nERROR: logging before google.Init: mkdir /Users: file exists\nmore noise") == "ERROR: logging before google.Init: mkdir /Users: file exists"
-              && AntigravityQuota.excerpt("") == nil
-              && (AntigravityQuota.excerpt(String(repeating: "x", count: 300)) ?? "").count == 161)
+        let signedOut = AntigravityQuota.Output(
+            code: 1, stdout: Data(), stderr: Data("Error: authentication required. Run 'agy' to log in, then retry.\nerror: authentication failed or timed out".utf8)
+        )
+        if case .login = AntigravityQuota.classify(signedOut, nil) {
+            check("Antigravity：识别需要登录的状态", true)
+        } else { check("Antigravity：识别需要登录的状态", false) }
+        let networkFailure = AntigravityQuota.Output(
+            code: 1, stdout: Data(), stderr: Data("failed to refresh token: dial tcp: i/o timeout".utf8)
+        )
+        if case .temporary(let message) = AntigravityQuota.classify(networkFailure, nil) {
+            check("Antigravity：凭据刷新超时会提示网络或 VPN", message.contains("VPN"))
+        } else { check("Antigravity：凭据刷新超时会提示网络或 VPN", false) }
+
+        let retryClock = Date(timeIntervalSince1970: 1_800_000_000)
+        let transientError = QuotaFailure("网络不可用")
+        let firstRetry = QuotaRetry(transientError, after: nil, now: retryClock)
+        let secondRetry = QuotaRetry(transientError, after: firstRetry, now: retryClock)
+        check("额度失败退避：首次等 10 分钟，连续失败等 20 分钟，手动刷新限间隔",
+              firstRetry.automaticAt == retryClock.addingTimeInterval(600)
+              && secondRetry.automaticAt == retryClock.addingTimeInterval(1200)
+              && !firstRetry.permitsRefresh(manual: true, now: retryClock.addingTimeInterval(29))
+              && firstRetry.permitsRefresh(manual: true, now: retryClock.addingTimeInterval(30)))
+        let paused = QuotaRetry(QuotaFailure("请重新登录", retry: 0), after: nil, now: retryClock)
+        let persisted = (try? JSONEncoder().encode(paused)).flatMap { try? JSONDecoder().decode(QuotaRetry.self, from: $0) }
+        check("额度登录失败：暂停状态重启后保留，账号可手动恢复",
+              persisted?.permitsRefresh(manual: false, now: .distantFuture) == false
+              && persisted?.permitsRefresh(manual: true, now: retryClock.addingTimeInterval(30)) == true)
+        let limited = QuotaRetry(QuotaFailure("限流", retry: 1800, rateLimited: true), after: nil, now: retryClock)
+        check("额度限流：手动刷新也遵守服务端等待时间",
+              !limited.permitsRefresh(manual: true, now: retryClock.addingTimeInterval(1799))
+              && limited.permitsRefresh(manual: true, now: retryClock.addingTimeInterval(1800)))
         let providerConflict = AntigravityQuota.Output(
             code: 1,
             stdout: Data(),
@@ -684,7 +711,23 @@ enum SelfTest {
                 } else {
                     check("AI 额度展示顺序持久化", false)
                 }
-                _ = reloaded
+                svc.updateConnectivity(false)
+                svc.refreshAll()
+                check("断网时保留上次额度并跳过账号网络查询",
+                      svc.refreshing.isEmpty && svc.snapshots["a"] == snap.snapshot
+                      && svc.errors["a"]?.contains("网络已断开") == true)
+                svc.updateConnectivity(true)
+                check("网络恢复后清除离线提示并遵守正常刷新周期",
+                      svc.errors["a"] == nil && svc.refreshing.isEmpty)
+                if let pauseData = try? JSONEncoder().encode(["b": paused]) {
+                    defaults.set(true, forKey: "quotaDiscovered")
+                    defaults.set(pauseData, forKey: "quotaRetries")
+                    reloaded.start()
+                    reloaded.updateConnectivity(false)
+                    check("重启后 Antigravity 保持暂停", reloaded.errors["b"]?.contains("已暂停自动刷新") == true
+                          && !reloaded.refreshing.contains("b"))
+                    reloaded.stop()
+                }
                 defaults.removePersistentDomain(forName: suite)
             }
         }

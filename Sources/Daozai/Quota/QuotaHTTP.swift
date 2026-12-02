@@ -68,11 +68,12 @@ enum QuotaHTTP {
             received = try await session.data(for: request)
         } catch let error as URLError {
             switch error.code {
-            case .timedOut: throw QuotaFailure("\(service)请求超时，稍后自动重试", retry: 30)
-            case .notConnectedToInternet, .networkConnectionLost: throw QuotaFailure("网络不可用，稍后自动重试", retry: 30)
-            case .cannotFindHost, .dnsLookupFailed: throw QuotaFailure("无法解析\(service)地址，请检查网络或代理", retry: 30)
+            case .timedOut: throw QuotaFailure("\(service)连接超时，请检查网络或 VPN")
+            case .notConnectedToInternet, .networkConnectionLost: throw QuotaFailure("网络已断开，暂时无法更新")
+            case .cannotFindHost, .dnsLookupFailed: throw QuotaFailure("无法解析\(service)地址，请检查 DNS 或 VPN")
             case .cancelled: throw CancellationError()
-            default: throw QuotaFailure("无法连接\(service)，请检查网络或代理", retry: 30)
+            case .secureConnectionFailed, .serverCertificateUntrusted: throw QuotaFailure("\(service)的安全连接失败，请检查网络或代理")
+            default: throw QuotaFailure("无法连接\(service)，请检查网络或 VPN")
             }
         }
         let http = received.1 as? HTTPURLResponse
@@ -100,9 +101,9 @@ enum QuotaHTTP {
         case 401: return QuotaFailure(unauthorized ?? "\(service)登录已失效或认证失败，请重新连接", retry: 0)
         case 403: return QuotaFailure("\(service)拒绝了查询（403），请检查权限、地区或网络代理", retry: 60)
         case 404: return QuotaFailure("\(service)没有这个额度接口（404），请核对地址和版本", retry: 60)
-        case 429: return QuotaFailure("\(service)请求过于频繁，稍后自动重试", retry: response.retryAfter)
+        case 429: return QuotaFailure("\(service)限制了查询频率", retry: response.retryAfter, rateLimited: true)
         case 300..<400: return QuotaFailure("\(service)要求重定向，为保护凭据已停止，请核对地址或地区", retry: 0)
-        default: return QuotaFailure("\(service)暂不可用（\(response.status)），稍后自动重试", retry: 60)
+        default: return QuotaFailure("\(service)暂不可用（\(response.status)）", retry: 60)
         }
     }
 }

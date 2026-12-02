@@ -100,7 +100,7 @@ enum KimiQuota {
                                                 headers: ["Authorization": "Bearer \(token)"], service: "Kimi 额度服务")
         switch response.status {
         case 200..<300: break
-        case 401: throw QuotaFailure(relogin, retry: 120)
+        case 401: throw QuotaFailure(relogin, retry: 0)
         case 403: throw QuotaFailure("当前账号没有查询 Kimi Code 订阅额度的权限", retry: 0)
         default: throw QuotaHTTP.failure(response, service: "Kimi")
         }
@@ -560,12 +560,27 @@ enum AntigravityQuota {
     }
 
     static func run(_ exe: String, _ arguments: [String], timeout: TimeInterval) async throws -> Output {
-        try await withCheckedThrowingContinuation { continuation in
+        try Task.checkCancellation()
+        return try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .utility).async {
                 let process = Process()
-                process.executableURL = URL(fileURLWithPath: exe)
-                process.arguments = arguments
-                process.environment = environment()
+                // CLI 的 print 模式也可能唤起 Google 登录。仅允许 CLI 和它读取钥匙串用的
+                // security 子进程，并拦住 LaunchServices 和 Apple Events。
+                let cli = URL(fileURLWithPath: exe).resolvingSymlinksInPath().path
+                let profile = #"""
+                (version 1)
+                (allow default)
+                (deny process-exec)
+                (allow process-exec (literal (param "DAOZAI_QUOTA_CLI")) (literal "/usr/bin/security"))
+                (deny mach-lookup (global-name-regex #"^com\.apple\.(lsd|launchservices)(\.|$)"))
+                (deny appleevent-send)
+                """#
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/sandbox-exec")
+                process.arguments = ["-p", profile, "-D", "DAOZAI_QUOTA_CLI=\(cli)", cli] + arguments
+                var env = environment()
+                env["AGY_CLI_DISABLE_AUTO_UPDATE"] = "1"
+                env["AGY_CLI_NONINTERACTIVE_HEADLESS"] = "1"
+                process.environment = env
                 // 不用临时目录：CLI 可能按当前目录猜测要创建的日志/缓存路径，家目录是它平时在终端里运行时最熟悉的环境。
                 process.currentDirectoryURL = URL(fileURLWithPath: NSHomeDirectory())
                 let out = Pipe(), err = Pipe()
@@ -585,12 +600,12 @@ enum AntigravityQuota {
                 DispatchQueue.global().async { stdout.data = out.fileHandleForReading.readDataToEndOfFile(); group.leave() }
                 group.enter()
                 DispatchQueue.global().async { stderr.data = err.fileHandleForReading.readDataToEndOfFile(); group.leave() }
-                if done.wait(timeout: .now() + timeout) == .timedOut {
-                    process.terminate()
-                    continuation.resume(throwing: QuotaFailure("Antigravity 额度查询超时", retry: 60))
+                let deadline = DispatchTime.now() + timeout
+                guard done.wait(timeout: deadline) == .success, group.wait(timeout: deadline) == .success else {
+                    if process.isRunning { process.terminate() }
+                    continuation.resume(throwing: QuotaFailure("Antigravity 连接超时，请检查网络或 VPN"))
                     return
                 }
-                group.wait()
                 continuation.resume(returning: Output(code: process.terminationStatus, stdout: stdout.data, stderr: stderr.data))
             }
         }
@@ -670,7 +685,7 @@ enum AntigravityQuota {
         case cloud = "Google Cloud 按量计费", apiKey = "API Key 模式"
     }
 
-    enum ReportError: Error { case login, mode(Mode), temporary(String) }
+    enum ReportError: Error { case login, mode(Mode), temporary(String), rateLimit }
 
     static func classify(_ output: Output, _ json: [String: Any]?) -> ReportError {
         var diagnostic = String(decoding: output.stderr, as: UTF8.self)
@@ -685,22 +700,19 @@ enum AntigravityQuota {
         if has(["pay-as-you-go", "pay as you go"]) && has(unavailable) { return .mode(.cloud) }
         if has(["enterprise", "business account"]) && has(unavailable) { return .mode(.enterprise) }
         if has(["workspace account"]) && has(unavailable) { return .mode(.workspace) }
-        if has(["authentication required", "not logged in", "not signed in", "login required", "unauthenticated", "please sign in", "please authenticate"]) { return .login }
-        if has(["too many requests", "resource_exhausted", "status code 429"]) { return .temporary("Antigravity 额度查询暂时受限") }
-        if let detail = excerpt(diagnostic) { return .temporary("暂未读到 Antigravity 额度：\(detail)") }
-        return .temporary("暂未读到 Antigravity 额度，请稍后重试")
-    }
-
-    /// 从 CLI 的输出里挑一行最像「这是怎么回事」的话，截短后附在错误提示里，而不是只说一句「稍后重试」。
-    /// 优先找明显的报错行（ERROR / Error: 开头），没有就退回第一行非空内容。不标 private：自检要单独验证这个函数。
-    static func excerpt(_ diagnostic: String) -> String? {
-        let lines = diagnostic.split(separator: "\n", omittingEmptySubsequences: true).map { $0.trimmingCharacters(in: .whitespaces) }
-        guard !lines.isEmpty else { return nil }
-        let picked = lines.first { $0.uppercased().hasPrefix("ERROR") || $0.hasPrefix("Error:") } ?? lines.first { !$0.isEmpty }
-        guard var text = picked, !text.isEmpty else { return nil }
-        text = text.replacingOccurrences(of: "\t", with: " ")
-        if text.count > 160 { text = String(text.prefix(160)) + "…" }
-        return text
+        if has(["status code 429", "too many requests", "resource_exhausted"]) { return .rateLimit }
+        // CLI 可能同时给出通用超时和明确的登录要求，后者优先。
+        if has(["run 'agy' to log in", "invalid_grant", "token expired"]) { return .login }
+        if has(["timeout", "timed out", "deadline exceeded", "no such host", "dial tcp", "network is unreachable",
+                "connection refused", "connection reset", "failed to refresh token", "tls handshake", "proxyconnect"]) {
+            return .temporary("无法连接 Antigravity 额度服务，请检查网络或 VPN")
+        }
+        if has(["authentication required", "not logged in", "not signed in", "login required", "unauthenticated",
+                "please sign in", "please authenticate", "sign in to continue", "accounts.google.com/o/oauth",
+                "browser login", "oauth authorization required"]) {
+            return .login
+        }
+        return .temporary("Antigravity CLI 未能返回额度，请检查连接后重试")
     }
 
     private static func parseReportOutput(_ output: Output) -> [String: Any]? {
@@ -721,7 +733,8 @@ enum AntigravityQuota {
         let shouldRetryWithToggle: Bool
         if preferDefaultBackend {
             let errText = String(decoding: first.stderr, as: UTF8.self).lowercased()
-            shouldRetryWithToggle = errText.contains("unknown flag") || errText.contains("flag provided but not defined") || errText.contains("--settings")
+            shouldRetryWithToggle = errText.contains("--settings")
+                && (errText.contains("unknown flag") || errText.contains("flag provided but not defined"))
         } else {
             shouldRetryWithToggle = isModelProviderConflict(first, firstJSON)
         }
@@ -819,15 +832,23 @@ enum AntigravityQuota {
             snapshot.windows = Array(usage.windows.prefix(2))
             snapshot.extra = Array(usage.windows.dropFirst(2))
             if !usage.unavailable.isEmpty { snapshot.note = "暂不可用：" + usage.unavailable.joined(separator: "、") }
-            if let creditReport = try? await report(exe, "credits"), let credits = parseCredits(creditReport) {
-                snapshot.balances.append(QuotaBalance(label: "积分", value: credits, unit: ""))
+            do {
+                if let credits = parseCredits(try await report(exe, "credits")) {
+                    snapshot.balances.append(QuotaBalance(label: "积分", value: credits, unit: ""))
+                }
+            } catch ReportError.mode(_) {
+                // 部分套餐只提供周期额度。
+            } catch ReportError.temporary(_) {
+                // 积分接口没有返回读数时仍可使用本次的周期额度。
             }
         } catch ReportError.mode(let mode) {
             snapshot.note = mode.rawValue
         } catch ReportError.login {
-            throw QuotaFailure("请在 Antigravity CLI 中登录", retry: 120)
+            throw QuotaFailure("Antigravity 登录已失效，请在 CLI 登录后手动刷新", retry: 0)
+        } catch ReportError.rateLimit {
+            throw QuotaFailure("Antigravity 限制了查询频率", retry: 600, rateLimited: true)
         } catch ReportError.temporary(let message) {
-            throw QuotaFailure(message, retry: 60)
+            throw QuotaFailure(message)
         }
         if snapshot.isEmpty { throw QuotaFailure("暂未读到 Antigravity 额度，请稍后重试") }
         return QuotaResult(snapshot: snapshot, owner: nil)

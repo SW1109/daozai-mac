@@ -113,7 +113,8 @@ struct QuotaRow: View {
                     Text(detail)
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(error != nil ? Color.orange : Color.ink.opacity(0.5))
-                        .lineLimit(1)
+                        .lineLimit(error == nil ? 1 : 2)
+                        .help(detail)
                 }
                 Spacer(minLength: 4)
                 if let snapshot {
@@ -185,7 +186,10 @@ struct QuotaRow: View {
     }
 
     private var detail: String {
-        if let error { return error }
+        if let error {
+            guard let snapshot else { return error }
+            return error + " · 上次数据 " + QuotaRow.ago(snapshot.at, now: now)
+        }
         guard let snapshot else { return busy ? "正在读取…" : "等待刷新" }
         var parts: [String] = []
         if let reset = snapshot.rings.compactMap({ $0.reset }).min(), let text = QuotaFormat.reset(reset, now: now) {
