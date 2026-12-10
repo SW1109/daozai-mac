@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         controller.start()
         island = controller
         installStatusItem()
+        installMainMenu()
         installSignalHandlers()
 
         // 又启动了一个岛仔：它会自己退出，这里提示一下。
@@ -73,6 +74,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             source.resume()
             signalSources.append(source)
         }
+    }
+
+    // MARK: - 主菜单（补齐设置窗与系统输入框的标准编辑快捷键）
+
+    private func installMainMenu() {
+        let mainMenu = NSMenu()
+
+        let appRoot = NSMenuItem()
+        let appMenu = NSMenu()
+        appMenu.addItem(menuItem("关闭窗口", #selector(NSWindow.performClose(_:)), key: "w"))
+        appMenu.addItem(.separator())
+        appMenu.addItem(menuItem("退出岛仔", #selector(quit), key: "q"))
+        appRoot.submenu = appMenu
+        mainMenu.addItem(appRoot)
+
+        let editRoot = NSMenuItem()
+        let editMenu = NSMenu(title: "编辑")
+        editMenu.addItem(withTitle: "撤销", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = NSMenuItem(title: "重做", action: Selector(("redo:")), keyEquivalent: "Z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        editMenu.addItem(redo)
+        editMenu.addItem(.separator())
+        editMenu.addItem(withTitle: "剪切", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        editMenu.addItem(withTitle: "拷贝", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        editMenu.addItem(withTitle: "粘贴", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        editMenu.addItem(withTitle: "全选", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editRoot.submenu = editMenu
+        mainMenu.addItem(editRoot)
+
+        NSApp.mainMenu = mainMenu
     }
 
     // MARK: - 菜单栏图标

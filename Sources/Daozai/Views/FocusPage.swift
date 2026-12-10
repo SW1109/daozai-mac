@@ -53,13 +53,57 @@ struct FocusPage: View {
                     .buttonStyle(PressScaleStyle())
                     .help("重置")
                 }
-                Text(focus.completedToday > 0 ? "今天已专注 \(focus.completedToday) 次" : "每次专注 \(focus.focusMinutes) 分钟，休息 \(focus.restMinutes) 分钟")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Color.ink.opacity(0.4))
+                if !focus.running && focus.phase == .focus {
+                    HStack(spacing: 5) {
+                        ForEach(FocusTimer.focusPresets, id: \.self) { minutes in
+                            presetChip(minutes)
+                        }
+                    }
+                    .transition(.opacity)
+                } else if focus.running || focus.remaining < focus.duration(focus.phase) - 0.5 {
+                    HStack(spacing: 8) {
+                        Button {
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { focus.extend(minutes: 5) }
+                        } label: {
+                            Label("+5 分钟", systemImage: "plus.circle")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(tint)
+                                .padding(.horizontal, 8)
+                                .frame(height: 20)
+                                .background(Capsule().fill(tint.opacity(0.16)))
+                        }
+                        .buttonStyle(PressScaleStyle())
+                        .help("延长当前阶段 5 分钟")
+                        Text(focus.completedToday > 0 ? "今天已专注 \(focus.completedToday) 次" : "点击可随时延长时间")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Color.ink.opacity(0.4))
+                    }
+                }
+                if !focus.running && focus.phase == .focus {
+                    Text(focus.completedToday > 0 ? "今天已专注 \(focus.completedToday) 次" : "每次专注 \(focus.focusMinutes) 分钟，休息 \(focus.restMinutes) 分钟")
+                        .font(.system(size: 10))
+                        .foregroundStyle(Color.ink.opacity(0.4))
+                }
             }
             Spacer(minLength: 0)
         }
         .padding(.leading, 8)
+    }
+
+    private func presetChip(_ minutes: Int) -> some View {
+        let active = focus.focusMinutes == minutes
+        return Button {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.8)) { focus.applyFocusPreset(minutes) }
+        } label: {
+            Text("\(minutes)分")
+                .font(.system(size: 10, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(active ? Color.white : Color.ink.opacity(0.65))
+                .padding(.horizontal, 8)
+                .frame(height: 20)
+                .background(Capsule().fill(active ? Self.focusBottom : Color.ink.opacity(0.08)))
+        }
+        .buttonStyle(PressScaleStyle())
     }
 
     private var status: String {

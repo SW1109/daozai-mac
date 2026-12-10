@@ -21,6 +21,8 @@ final class FocusTimer: ObservableObject {
     /// 每点一次「重置」转一圈。
     @Published private(set) var resetSpins = 0
 
+    static let focusPresets = [15, 25, 45, 60]
+
     @Published var focusMinutes: Int {
         didSet {
             defaults.set(focusMinutes, forKey: "focusMinutes")
@@ -58,9 +60,9 @@ final class FocusTimer: ObservableObject {
         TimeInterval((phase == .focus ? focusMinutes : restMinutes) * 60)
     }
 
-    /// 环形进度：剩余比例 1 → 0。
+    /// 环形进度：剩余比例 1 → 0（续钟超出预设时长时以当前剩余为基准，避免圆环溢出）。
     var progress: Double {
-        let total = duration(phase)
+        let total = max(duration(phase), remaining)
         return total > 0 ? min(max(remaining / total, 0), 1) : 0
     }
 
@@ -111,6 +113,25 @@ final class FocusTimer: ObservableObject {
         pause()
         phase = next
         remaining = duration(next)
+    }
+
+    /// 应用快捷专注时长预设（同步保存到用户设置并在未计时时立即刷新倒计时）。
+    func applyFocusPreset(_ minutes: Int) {
+        let clamped = min(max(minutes, 1), 180)
+        focusMinutes = clamped
+        if !running && phase == .focus {
+            remaining = TimeInterval(clamped * 60)
+        }
+    }
+
+    /// 为当前阶段加时（正在运行则顺延结束时刻，暂停/准备态则直接延长剩余时间）。
+    func extend(minutes: Int) {
+        guard minutes > 0 else { return }
+        let delta = TimeInterval(minutes * 60)
+        remaining += delta
+        if running, let endsAt {
+            self.endsAt = endsAt.addingTimeInterval(delta)
+        }
     }
 
     func stop() {

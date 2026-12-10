@@ -39,6 +39,7 @@ struct MailPage: View {
                 list
             }
             .foregroundStyle(Color.ink)
+            .onDisappear { mail.endSearch() }
         }
     }
 
@@ -75,20 +76,60 @@ struct MailPage: View {
             }
             .buttonStyle(.plain)
             .help(mail.unreadOnly ? "显示全部邮件" : "只看未读")
-            if mail.showTrash && mail.syncToServer() {
+            if mail.isSearching {
+                HStack(spacing: 4) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(Color.ink.opacity(0.5))
+                    IslandTextField(
+                        text: $mail.searchQuery,
+                        placeholder: "搜主题 / 发件人…",
+                        focusRequest: mail.searchFocusRequest,
+                        fontSize: 10.5,
+                        onSubmit: {},
+                        onCancel: { withAnimation(Motion.page) { mail.endSearch() } }
+                    )
+                    .frame(width: 96, height: 16)
+                    Button {
+                        withAnimation(Motion.page) { mail.endSearch() }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Color.ink.opacity(0.45))
+                    }
+                    .buttonStyle(.plain)
+                    .help("关闭搜索（Esc）")
+                }
+                .padding(.horizontal, 6)
+                .frame(height: 20)
+                .background(Capsule().fill(Color.ink.opacity(0.11)))
+                .transition(.opacity.combined(with: .scale(scale: 0.94)))
+            } else {
                 Button {
-                    mail.loadTrash()
+                    withAnimation(Motion.page) { mail.beginSearch() }
                 } label: {
-                    Image(systemName: "arrow.clockwise")
+                    Image(systemName: "magnifyingglass")
                         .font(.system(size: 10.5, weight: .semibold))
                         .foregroundStyle(Color.ink.opacity(0.55))
                         .frame(width: 20, height: 20)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(mail.loadingTrash)
-                .help("刷新回收站")
-            } else if mail.canMarkAllRead {
+                .help("按关键词检索邮件")
+            }
+            Button {
+                mail.refreshNow()
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Color.ink.opacity(0.55))
+                    .frame(width: 20, height: 20)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .disabled(mail.showTrash && mail.loadingTrash)
+            .help(mail.showTrash ? "刷新回收站" : "立即刷新收件箱")
+            if mail.canMarkAllRead {
                 Button("全部已读") {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { mail.markAllRead() }
                 }
@@ -148,16 +189,17 @@ struct MailPage: View {
                 .fixedSize()
             }
             Spacer(minLength: 0)
-            if mail.accountFilter != nil || mail.receivedSince != nil {
+            if mail.accountFilter != nil || mail.receivedSince != nil || !mail.searchQuery.isEmpty {
                 Button {
                     mail.accountFilter = nil
                     mail.receivedSince = nil
+                    mail.endSearch()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(Color.ink.opacity(0.55))
-                .accessibilityLabel("清除邮箱和日期筛选")
+                .accessibilityLabel("清除邮箱、日期与搜索筛选")
                 .help("清除筛选")
             }
         }
@@ -240,7 +282,7 @@ struct MailPage: View {
     }
 
     private var emptyText: String {
-        if mail.accountFilter != nil || mail.receivedSince != nil {
+        if mail.accountFilter != nil || mail.receivedSince != nil || !mail.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return "已加载的邮件中没有符合筛选条件的结果"
         }
         if mail.showTrash {

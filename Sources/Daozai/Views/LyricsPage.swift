@@ -21,7 +21,9 @@ struct LyricsPage: View {
                         .foregroundStyle(Color.ink.opacity(0.6))
                 }
             case .synced(let content):
-                SyncedLyricsView(lyrics: content, index: lyrics.lineIndex, compact: compact)
+                SyncedLyricsView(lyrics: content, index: lyrics.lineIndex, compact: compact, onSeek: { target in
+                    player.seek(to: target)
+                })
             case .plain(let content):
                 PlainLyricsView(lyrics: content, compact: compact)
             case .unavailable(let reason):
@@ -60,6 +62,7 @@ struct SyncedLyricsView: View {
     let lyrics: Lyrics
     let index: Int?
     var compact = false
+    var onSeek: ((TimeInterval) -> Void)? = nil
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -69,21 +72,27 @@ struct SyncedLyricsView: View {
                     Color.clear.frame(height: compact ? 30 : 36)
                     ForEach(Array(lyrics.lines.enumerated()), id: \.offset) { offset, line in
                         let current = offset == index
-                        Text(line.text.isEmpty ? "♪" : line.text)
-                            .font(.system(size: compact ? (current ? 13.5 : 11.5) : (current ? 15 : 13), weight: current ? .bold : .medium))
-                            .scaleEffect(current ? 1 : 0.97)
-                            .foregroundStyle(Color.ink.opacity(current ? 1 : 0.38))
-                            .multilineTextAlignment(.center)
-                            .lineLimit(2)
-                            .frame(maxWidth: .infinity)
-                            .id(offset)
+                        Button {
+                            onSeek?(line.t)
+                        } label: {
+                            Text(line.text.isEmpty ? "♪" : line.text)
+                                .font(.system(size: compact ? (current ? 13.5 : 11.5) : (current ? 15 : 13), weight: current ? .bold : .medium))
+                                .scaleEffect(current ? 1 : 0.97)
+                                .foregroundStyle(Color.ink.opacity(current ? 1 : 0.38))
+                                .multilineTextAlignment(.center)
+                                .lineLimit(2)
+                                .frame(maxWidth: .infinity)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("点按跳到这一句")
+                        .id(offset)
                     }
                     Color.clear.frame(height: compact ? 30 : 36)
                 }
                 .padding(.horizontal, compact ? 8 : 0)
                 .animation(.easeOut(duration: 0.25), value: index)
             }
-            .scrollDisabled(true)
             .mask(
                 LinearGradient(
                     stops: [

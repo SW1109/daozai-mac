@@ -33,6 +33,34 @@ struct IslandContextMenu: View {
             }
             Button(model.isPinnedOpen ? "取消保持展开" : "保持展开") { model.togglePinnedOpen() }
         }
+        Menu("切换皮肤") {
+            Picker("", selection: $prefs.skin) {
+                ForEach(IslandSkin.allCases) { skin in
+                    Text(skin.title).tag(skin)
+                }
+            }
+            .pickerStyle(.inline)
+        }
+        Toggle("极简模式", isOn: $prefs.minimalIsland)
+        let screens = ScreenLocator.availableScreens()
+        if screens.count > 1 {
+            Menu("移到显示器") {
+                ForEach(screens.indices, id: \.self) { index in
+                    let screen = screens[index]
+                    let isCurrent = prefs.displayMode == .specific
+                        && (prefs.preferredScreenID == screen.id || (!screen.name.isEmpty && prefs.preferredScreenName == screen.name))
+                    Toggle(screen.name, isOn: Binding(
+                        get: { isCurrent },
+                        set: { on in
+                            guard on else { return }
+                            prefs.displayMode = .specific
+                            prefs.preferredScreenID = screen.id
+                            prefs.preferredScreenName = screen.name
+                        }
+                    ))
+                }
+            }
+        }
         Menu("窗口避让") {
             Toggle("全屏时避让", isOn: $prefs.hideInFullscreen)
             Toggle("窗口重叠时避让", isOn: $prefs.avoidOverlappingWindows)

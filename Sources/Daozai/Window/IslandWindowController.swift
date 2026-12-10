@@ -10,6 +10,7 @@ import SwiftUI
 final class IslandWindowController {
     private let model: IslandModel
     private let panel: IslandPanel
+    private let hotKeyManager = GlobalHotKeyManager()
     private var monitors: [Any] = []
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var cancellables = Set<AnyCancellable>()
@@ -77,6 +78,17 @@ final class IslandWindowController {
         oled.tolerance = 5
         RunLoop.main.add(oled, forMode: .common)
         oledTimer = oled
+
+        hotKeyManager.onTrigger = { [weak self] in
+            guard let self else { return }
+            if self.model.isOpen {
+                self.model.setOpen(false)
+            } else {
+                self.model.setOpen(true, requested: true)
+                self.focusForShortcuts()
+            }
+        }
+        hotKeyManager.register(model.prefs.toggleHotKey)
     }
 
     /// 0 → 1 → 2 → 3 → 2 → … → -3 → … → 0，一个来回 12 步。
@@ -100,6 +112,7 @@ final class IslandWindowController {
     }
 
     func stop() {
+        hotKeyManager.unregister()
         model.moveIsland = nil
         oledTimer?.invalidate()
         oledTimer = nil
@@ -249,6 +262,10 @@ final class IslandWindowController {
                     return true
                 }
                 let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+                if modifiers.isEmpty && (keyCode == 123 || keyCode == 124) {
+                    self.model.stepPage(by: keyCode == 123 ? -1 : 1)
+                    return true
+                }
                 guard modifiers == .command,
                       let key = event.charactersIgnoringModifiers, let number = Int(key),
                       (1...9).contains(number) else { return false }
@@ -330,11 +347,24 @@ final class IslandWindowController {
         .sink { [weak self] _ in self?.trackPointer() }
         .store(in: &cancellables)
 
-        // 不同页面的高度不同，切页后岛体会伸缩。
+        // 不同页面的高度不同，切页后岛体会伸缩；主动展开时同步赋予面板键盘焦点以响应 Esc / 方向键 / ⌘数字。
         model.$page
             .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] _ in self?.trackPointer() }
+            .store(in: &cancellables)
+        Publishers.CombineLatest(model.$isOpen, model.$page)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] open, _ in
+                guard let self, open, self.model.openedByUser else { return }
+                self.focusForShortcuts()
+            }
+            .store(in: &cancellables)
+        model.prefs.$toggleHotKey
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] key in self?.hotKeyManager.register(key) }
             .store(in: &cancellables)
 
         // 未读或收起翅膀条件变化时翅膀会伸缩，也要重新判断指针区域。

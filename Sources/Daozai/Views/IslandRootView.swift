@@ -27,14 +27,13 @@ struct IslandRootView: View {
                 .contextMenu { IslandContextMenu(model: model, prefs: prefs) }
                 .padding(.top, model.geometry.hasNotch ? model.geometry.notchSize.height : 0)
                 .transition(.opacity)
-            } else {
+            } else if !(model.fullscreenHidden && model.peek == nil) {
                 island(metrics)
                     .offset(x: metrics.centerOffsetX)
                     .transition(.opacity)
             }
         }
         .frame(width: Layout.canvas.width, height: Layout.canvas.height, alignment: model.dockMirrored ? .bottom : .top)
-        .opacity(model.fullscreenHidden && model.peek == nil ? 0 : 1)
         .animation(model.isOpen ? Layout.openSpring(for: prefs.skin) : (model.hovering ? Motion.hover : Layout.closeSpring(for: prefs.skin)), value: metrics)
         .animation(.easeInOut(duration: 0.2), value: model.fullscreenHidden)
         .animation(.easeInOut(duration: 0.15), value: model.showsAvoidanceHandle)
@@ -67,13 +66,11 @@ struct IslandRootView: View {
         }
     }
 
-    /// 透明标（收起态）与液态玻璃前景加轻微暗投影，保证在浅色桌面或亮色网页顶栏上仍清晰易读。
+    /// 液态玻璃通透无暗纱，为其前景文字加柔和投影，保证在浅色桌面或亮色网页顶栏上仍清晰锐利。
     private var foregroundShadowColor: Color {
         switch prefs.skin {
-        case .transparent where !model.isOpen && model.peek == nil:
-            return .black.opacity(0.62)
         case .liquidGlass:
-            return .black.opacity(0.32)
+            return .black.opacity(0.42)
         default:
             return .clear
         }
@@ -81,8 +78,7 @@ struct IslandRootView: View {
 
     private var foregroundShadowRadius: CGFloat {
         switch prefs.skin {
-        case .transparent where !model.isOpen && model.peek == nil: return 2.5
-        case .liquidGlass: return 1.5
+        case .liquidGlass: return 2.4
         default: return 0
         }
     }

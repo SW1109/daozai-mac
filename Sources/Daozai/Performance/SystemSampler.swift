@@ -38,6 +38,12 @@ struct SystemSample: Equatable, Sendable {
     /// 当前主要网卡：名称与链路速率（比特/秒）。
     var interfaceName: String = ""
     var linkSpeed: UInt64 = 0
+    /// 显卡（IOAccelerator）利用率与显存统计（0–1，字节）。
+    var gpu: Double? = nil
+    var gpuRenderer: Double? = nil
+    var gpuTiler: Double? = nil
+    var gpuMemoryUsed: UInt64? = nil
+    var gpuMemoryAlloc: UInt64? = nil
 
     var memoryFraction: Double { memoryTotal > 0 ? Double(memoryUsed) / Double(memoryTotal) : 0 }
 }
@@ -133,7 +139,73 @@ final class SystemSampler: @unchecked Sendable {
         sample.diskWriteOps = writeOps >= 0 && writeOps < 1e7 ? writeOps : 0
         sample.interfaceName = link.name
         sample.linkSpeed = link.speed
+        if let gpu = Self.gpuStats() {
+            sample.gpu = gpu.utilization
+            sample.gpuRenderer = gpu.rendererUtilization
+            sample.gpuTiler = gpu.tilerUtilization
+            sample.gpuMemoryUsed = gpu.memoryUsed
+            sample.gpuMemoryAlloc = gpu.memoryAlloc
+        }
         return sample
+    }
+
+    // MARK: - GPU（IOAccelerator 免权限采样）
+
+    struct GPUStats: Equatable, Sendable {
+        var utilization: Double
+        var rendererUtilization: Double?
+        var tilerUtilization: Double?
+        var memoryUsed: UInt64?
+        var memoryAlloc: UInt64?
+    }
+
+    static func parseGPUStats(_ dict: [String: Any]) -> GPUStats? {
+        func percentRatio(_ key: String) -> Double? {
+            guard let num = dict[key] as? NSNumber else { return nil }
+            let val = num.doubleValue
+            guard val.isFinite, (0...100).contains(val) else { return nil }
+            return val / 100.0
+        }
+        func bytes(_ key: String) -> UInt64? {
+            guard let num = dict[key] as? NSNumber else { return nil }
+            let val = num.int64Value
+            return val >= 0 ? UInt64(val) : nil
+        }
+        let device = percentRatio("Device Utilization %")
+        let renderer = percentRatio("Renderer Utilization %")
+        let tiler = percentRatio("Tiler Utilization %")
+        let usedMem = bytes("In use system memory")
+        let allocMem = bytes("Alloc system memory")
+        guard let primary = device ?? renderer else { return nil }
+        return GPUStats(
+            utilization: primary,
+            rendererUtilization: renderer,
+            tilerUtilization: tiler,
+            memoryUsed: usedMem,
+            memoryAlloc: allocMem
+        )
+    }
+
+    static func gpuStats() -> GPUStats? {
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOAccelerator"), &iterator) == KERN_SUCCESS else {
+            return nil
+        }
+        defer { IOObjectRelease(iterator) }
+        var best: GPUStats?
+        var service = IOIteratorNext(iterator)
+        while service != 0 {
+            defer {
+                IOObjectRelease(service)
+                service = IOIteratorNext(iterator)
+            }
+            guard let stats = IORegistryEntryCreateCFProperty(service, "PerformanceStatistics" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? [String: Any],
+                  let parsed = parseGPUStats(stats) else { continue }
+            if best == nil || parsed.utilization > (best?.utilization ?? -1) {
+                best = parsed
+            }
+        }
+        return best
     }
 
     // MARK: - CPU

@@ -60,6 +60,20 @@ struct ClipList: Equatable {
     static func preview(_ text: String) -> String {
         text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
     }
+
+    /// 按「仅看固定」和多关键词（空白分词、不区分大小写）过滤记录。
+    static func filtered(_ items: [Clip], query: String, pinnedOnly: Bool) -> [Clip] {
+        let keywords = query
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(whereSeparator: { $0.isWhitespace })
+            .map { $0.lowercased() }
+        return items.filter { clip in
+            if pinnedOnly && !clip.pinned { return false }
+            guard !keywords.isEmpty else { return true }
+            let lower = clip.text.lowercased()
+            return keywords.allSatisfy { lower.contains($0) }
+        }
+    }
 }
 
 /// 剪贴板记录：只记文字，保存在本机。密码管理器等标记为「敏感 / 临时」的内容一律跳过（nspasteboard.org 约定）。
@@ -79,6 +93,26 @@ final class ClipboardHistory: ObservableObject {
     @Published var hoveredID: String?
     /// 固定已满时的提示。
     @Published private(set) var notice: String?
+    /// 剪贴板筛选与搜索状态（不持久化）。
+    @Published var searchQuery = ""
+    @Published var pinnedOnly = false
+    @Published var isSearching = false
+    @Published private(set) var searchFocusRequest = 0
+
+    var filteredItems: [Clip] {
+        ClipList.filtered(list.items, query: searchQuery, pinnedOnly: pinnedOnly)
+    }
+
+    func beginSearch() {
+        isSearching = true
+        searchFocusRequest += 1
+    }
+
+    func endSearch() {
+        guard isSearching || !searchQuery.isEmpty else { return }
+        isSearching = false
+        searchQuery = ""
+    }
 
     /// 这些类型表示「不要记进剪贴板历史」。
     static let skipTypes: [NSPasteboard.PasteboardType] = [
@@ -98,6 +132,7 @@ final class ClipboardHistory: ObservableObject {
     private var lastChange = NSPasteboard.general.changeCount
     private var flashWork: DispatchWorkItem?
     private var confirmWork: DispatchWorkItem?
+    private var noticeWork: DispatchWorkItem?
 
     static var fileURL: URL? {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first?
@@ -165,15 +200,23 @@ final class ClipboardHistory: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
     }
 
+    func showToast(_ message: String) {
+        noticeWork?.cancel()
+        notice = message
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.notice = nil }
+        }
+        noticeWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: work)
+    }
+
     func togglePin(_ clip: Clip) {
         if list.togglePin(clip.id) {
+            noticeWork?.cancel()
             notice = nil
             save()
         } else {
-            notice = "最多固定 \(ClipList.maxPinned) 条"
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
-                MainActor.assumeIsolated { self?.notice = nil }
-            }
+            showToast("最多固定 \(ClipList.maxPinned) 条")
         }
     }
 

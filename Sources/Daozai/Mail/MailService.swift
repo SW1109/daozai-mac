@@ -95,6 +95,10 @@ final class MailService: ObservableObject {
     @Published var unreadOnly = false
     @Published var accountFilter: String?
     @Published var receivedSince: Date?
+    /// 邮件关键词检索（不持久化）。
+    @Published var searchQuery = ""
+    @Published var isSearching = false
+    @Published private(set) var searchFocusRequest = 0
     /// 同步模式下从服务器读来的回收站。
     @Published private(set) var serverTrash: [MailItem] = []
     @Published private(set) var loadingTrash = false
@@ -126,8 +130,45 @@ final class MailService: ObservableObject {
 
     var enabledAccounts: [MailAccount] { accounts.filter { $0.enabled } }
 
+    func beginSearch() {
+        isSearching = true
+        searchFocusRequest += 1
+    }
+
+    func endSearch() {
+        guard isSearching || !searchQuery.isEmpty else { return }
+        isSearching = false
+        searchQuery = ""
+    }
+
+    /// 空白分词、不区分大小写，在主题、发件人、摘要与验证码里全部命中才匹配。
+    static func matchesQuery(_ item: MailItem, query: String) -> Bool {
+        let keywords = query
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .split(whereSeparator: { $0.isWhitespace })
+            .map { $0.lowercased() }
+        guard !keywords.isEmpty else { return true }
+        let haystack = "\(item.subject)\n\(item.from)\n\(item.summary)\n\(item.code ?? "")".lowercased()
+        return keywords.allSatisfy { haystack.contains($0) }
+    }
+
+    /// 手动刷新当前页：回收站模式下重载服务器回收站，收件箱模式下立即重连已启用邮箱拉取新邮件。
+    func refreshNow() {
+        if showTrash && syncToServer() {
+            loadTrash()
+            return
+        }
+        let enabled = enabledAccounts
+        guard !enabled.isEmpty else { return }
+        for account in enabled {
+            startWorker(account)
+        }
+        say("正在刷新邮箱…")
+    }
+
     func matchesViewFilter(_ item: MailItem, calendar: Calendar = .current) -> Bool {
         if let accountFilter, item.accountID != accountFilter { return false }
+        if !Self.matchesQuery(item, query: searchQuery) { return false }
         guard let receivedSince else { return true }
         return item.hasReceivedDate && item.date >= calendar.startOfDay(for: receivedSince)
     }

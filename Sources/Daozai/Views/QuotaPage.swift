@@ -62,6 +62,9 @@ struct QuotaPage: View {
                                         withAnimation(.easeInOut(duration: 0.18)) {
                                             quota.expandedID = quota.expandedID == account.id ? nil : account.id
                                         }
+                                    },
+                                    onRefresh: {
+                                        quota.refresh(account.id)
                                     }
                                 )
                             }
@@ -81,6 +84,7 @@ struct QuotaRow: View {
     let expanded: Bool
     let now: Date
     let onToggleExpand: () -> Void
+    let onRefresh: () -> Void
 
     private var tint: Color {
         let c = account.displayTint
@@ -133,6 +137,20 @@ struct QuotaRow: View {
                 } else if busy {
                     ProgressView().controlSize(.small)
                 }
+                if error != nil && !busy {
+                    Button {
+                        onRefresh()
+                    } label: {
+                        Text("重试")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Color.orange)
+                            .padding(.horizontal, 7)
+                            .frame(height: 20)
+                            .background(Capsule().fill(Color.orange.opacity(0.16)))
+                    }
+                    .buttonStyle(PressScaleStyle())
+                    .help("仅重新查询该账号")
+                }
                 if hasDetails {
                     Image(systemName: expanded ? "chevron.up" : "chevron.down")
                         .font(.system(size: 9, weight: .semibold))
@@ -183,6 +201,12 @@ struct QuotaRow: View {
         .padding(.vertical, 5)
         .background(RoundedRectangle(cornerRadius: 9).fill(Color.ink.opacity(0.06)))
         .opacity(error != nil && snapshot != nil ? 0.75 : 1)
+        .contextMenu {
+            Button("立即刷新") { onRefresh() }
+            Button("管理额度设置…") {
+                NotificationCenter.default.post(name: .daozaiOpenSettings, object: "quota")
+            }
+        }
     }
 
     private var detail: String {

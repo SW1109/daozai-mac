@@ -126,7 +126,7 @@ final class IslandModel: ObservableObject {
     /// 现在不能自动收起。
     var staysOpen: Bool { isPinnedOpen || isEditing || isDraggingFiles || isMovingIsland }
     private(set) var isMovingIsland = false
-    private var openedByUser = false
+    private(set) var openedByUser = false
     var moveIsland: ((Bool) -> Void)?
     @Published var page: IslandPage = .music {
         didSet {
@@ -275,9 +275,9 @@ final class IslandModel: ObservableObject {
         .sink { [weak self] _ in self?.objectWillChange.send() }
         .store(in: &cancellables)
 
-        // 在岛上输入（待办、日程）时保持展开；输入完如果鼠标已经不在岛上，照常收起。
-        Publishers.CombineLatest(todoEditor.$isEditing, eventEditor.$isEditing)
-            .map { $0 || $1 }
+        // 在岛上输入（待办、日程、剪贴板搜索、邮件搜索）时保持展开；输入完如果鼠标已经不在岛上，照常收起。
+        Publishers.CombineLatest4(todoEditor.$isEditing, eventEditor.$isEditing, clipboard.$isSearching, mail.$isSearching)
+            .map { $0 || $1 || $2 || $3 }
             .removeDuplicates()
             .receive(on: RunLoop.main)
             .sink { [weak self] editing in self?.editingChanged(editing) }
@@ -816,6 +816,8 @@ final class IslandModel: ObservableObject {
         if !open {
             todoEditor.cancel()
             eventEditor.cancel()
+            clipboard.endSearch()
+            mail.endSearch()
         }
         guard open != isOpen else { return }
         if open {

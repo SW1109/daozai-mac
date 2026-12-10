@@ -6,7 +6,8 @@ import AppKit
 struct CollapsedView: View {
     @ObservedObject var model: IslandModel
     @ObservedObject var player: NowPlayingService
-    @ObservedObject var clock: ClockService
+    /// 仅在无刘海胶囊中间显示时钟时由叶子视图订阅，避免整棵收起态每秒无意义重建。
+    let clock: ClockService
     @ObservedObject var lyrics: LyricsService
     @ObservedObject var unread: UnreadMonitor
     @ObservedObject var performance: PerformanceService
@@ -184,8 +185,6 @@ struct CollapsedView: View {
 
     // MARK: - 常驻组件（对应岛仔 bar_layout.rs；宽度见 IslandModel.residentWidth，两边要一致）
 
-    private var lunar: LunarInfo? { LunarCache.shared.info(for: clock.now) }
-
     @ViewBuilder
     private func resident(_ item: ResidentItem) -> some View {
         residentContent(item)
@@ -200,18 +199,9 @@ struct CollapsedView: View {
     private func residentContent(_ item: ResidentItem) -> some View {
         switch item {
         case .date:
-            HStack(spacing: 4) {
-                Text(ResidentFormat.shortDate(clock.now))
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color.ink.opacity(0.92))
-                Text(ResidentFormat.weekday(clock.now))
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Color.ink.opacity(0.6))
-            }
-            .id(DayKey.string(clock.now))
-            .transition(.opacity)
+            CollapsedDateBadge()
         case .lunar:
-            lunarLine(size: 11, color: Color.ink.opacity(0.85))
+            CollapsedLunarBadge()
         case .weather:
             if let snapshot = weather.snapshot {
                 HStack(spacing: 3) {
@@ -308,25 +298,6 @@ struct CollapsedView: View {
         .frame(width: width, alignment: .leading)
     }
 
-    private func lunarLine(size: CGFloat, color: Color) -> some View {
-        HStack(spacing: 3) {
-            if let lunar {
-                Text(lunar.label)
-                    .font(.system(size: size, weight: .medium))
-                    .foregroundStyle(color)
-                if let term = lunar.solarTerm {
-                    Text(term)
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .padding(.horizontal, 4)
-                        .frame(height: size + 3)
-                        .background(Capsule().fill(Color(red: 0.11, green: 0.18, blue: 0.25)))
-                }
-            }
-        }
-        .lineLimit(1)
-        .fixedSize()
-    }
-
     private var focusClock: some View {
         Text(focus.clockText)
             .font(.system(size: 10.5, weight: .bold, design: .rounded))
@@ -373,14 +344,63 @@ struct CollapsedView: View {
         if model.geometry.hasNotch {
             Color.clear
         } else {
-            Text(ClockOptions.current.text(clock.now))
-                .font(.system(size: 12, weight: .semibold))
-                .monospacedDigit()
+            CollapsedClockLabel(clock: clock)
+        }
+    }
+}
+
+/// 仅无刘海屏幕胶囊中间的时间标签订阅每秒时钟，避免整棵 CollapsedView 每秒重建。
+private struct CollapsedClockLabel: View {
+    @ObservedObject var clock: ClockService
+
+    var body: some View {
+        Text(ClockOptions.current.text(clock.now))
+            .font(.system(size: 12, weight: .semibold))
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .contentTransition(.numericText())
+            .foregroundStyle(Color.ink.opacity(0.9))
+            .animation(.easeOut(duration: 0.3), value: clock.now)
+    }
+}
+
+private struct CollapsedDateBadge: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            HStack(spacing: 4) {
+                Text(ResidentFormat.shortDate(context.date))
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.ink.opacity(0.92))
+                Text(ResidentFormat.weekday(context.date))
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Color.ink.opacity(0.6))
+            }
+            .id(DayKey.string(context.date))
+            .transition(.opacity)
+        }
+    }
+}
+
+private struct CollapsedLunarBadge: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            if let lunar = LunarCache.shared.info(for: context.date) {
+                HStack(spacing: 3) {
+                    Text(lunar.label)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color.ink.opacity(0.85))
+                    if let term = lunar.solarTerm {
+                        Text(term)
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .padding(.horizontal, 4)
+                            .frame(height: 14)
+                            .background(Capsule().fill(Color(red: 0.11, green: 0.18, blue: 0.25)))
+                    }
+                }
                 .lineLimit(1)
-                .minimumScaleFactor(0.7)
-                .contentTransition(.numericText())
-                .foregroundStyle(Color.ink.opacity(0.9))
-                .animation(.easeOut(duration: 0.3), value: clock.now)
+                .fixedSize()
+            }
         }
     }
 }

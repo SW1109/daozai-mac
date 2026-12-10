@@ -9,9 +9,13 @@ enum Layout {
 
     static let openMinWidth: CGFloat = 440
 
-    /// 按页面内容宽度需求返回展开最小宽度，让日程月历等双栏页面更从容。
+    /// 按页面内容宽度需求返回展开最小宽度，让日程月历与待办全宽编辑等页面更从容。
     static func openMinWidth(for page: IslandPage) -> CGFloat {
-        page == .agenda ? 484 : openMinWidth
+        switch page {
+        case .agenda: return 484
+        case .todo: return 476
+        default: return openMinWidth
+        }
     }
 
     static let avoidanceHandle = CGSize(width: 72, height: 16)
@@ -30,7 +34,7 @@ enum Layout {
         case .weather: base = 200
         case .focus: base = 150
         case .health: base = 172
-        case .todo: base = 182
+        case .todo: base = 216
         case .shelf: base = 176
         case .mail: base = 182
         }
@@ -63,13 +67,13 @@ enum Layout {
     @MainActor static var openSpring: Animation { Motion.reduced ? .easeOut(duration: 0.18) : .spring(response: 0.35, dampingFraction: 0.72) }
     @MainActor static var closeSpring: Animation { Motion.reduced ? .easeOut(duration: 0.14) : .spring(response: 0.25, dampingFraction: 1.0) }
 
-    /// 按皮肤返回开合弹簧参数：液态玻璃与虹彩光浪拥有更具张力的水滴/流光弹性（参考插件清单 spring 配置）。
+    /// 按皮肤返回开合弹簧参数：液态玻璃、虹彩光浪与极光夜幕拥有更细腻的弹性过渡。
     @MainActor static func openSpring(for skin: IslandSkin) -> Animation {
         guard !Motion.reduced else { return .easeOut(duration: 0.18) }
         switch skin {
         case .liquidGlass: return .spring(response: 0.36, dampingFraction: 0.60)
         case .prismWave: return .spring(response: 0.33, dampingFraction: 0.58)
-        case .transparent: return .spring(response: 0.34, dampingFraction: 0.66)
+        case .aurora: return .spring(response: 0.37, dampingFraction: 0.70)
         default: return openSpring
         }
     }
@@ -79,7 +83,7 @@ enum Layout {
         switch skin {
         case .liquidGlass: return .spring(response: 0.28, dampingFraction: 0.80)
         case .prismWave: return .spring(response: 0.26, dampingFraction: 0.82)
-        case .transparent: return .spring(response: 0.25, dampingFraction: 0.92)
+        case .aurora: return .spring(response: 0.27, dampingFraction: 0.86)
         default: return closeSpring
         }
     }

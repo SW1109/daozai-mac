@@ -34,21 +34,14 @@ struct IslandPalette: Equatable {
 
     static func `for`(_ skin: IslandSkin) -> IslandPalette {
         switch skin {
-        case .cream:
-            // 奶油（参考 Oyen）：暖白底、深棕字。
-            return IslandPalette(ink: Color(red: 46 / 255, green: 32 / 255, blue: 22 / 255),
-                                 paper: Color(red: 1, green: 243 / 255, blue: 228 / 255),
-                                 inkNS: NSColor(srgbRed: 46 / 255, green: 32 / 255, blue: 22 / 255, alpha: 1),
-                                 paperNS: NSColor(srgbRed: 1, green: 243 / 255, blue: 228 / 255, alpha: 1),
-                                 light: true, cacheToken: "cream")
         case .glassLight:
-            // 毛玻璃·浅：白色磨砂、近黑字。
+            // 冰霜浅玻：白色磨砂、近黑字。
             return IslandPalette(ink: Color(red: 22 / 255, green: 22 / 255, blue: 26 / 255),
                                  paper: .white,
                                  inkNS: NSColor(srgbRed: 22 / 255, green: 22 / 255, blue: 26 / 255, alpha: 1),
                                  paperNS: .white,
                                  light: true, cacheToken: "glassLight")
-        case .classicBlack, .darkGlass, .fluid, .liquidGlass, .prismWave, .transparent:
+        case .liquidGlass, .prismWave, .aurora, .darkGlass, .classicBlack:
             return IslandPalette(ink: .white, paper: .black, inkNS: .white, paperNS: .black, light: false, cacheToken: "dark")
         }
     }

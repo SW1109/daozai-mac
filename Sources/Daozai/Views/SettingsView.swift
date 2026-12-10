@@ -491,7 +491,17 @@ struct GeneralSettings: View {
             SettingsSection("交互") {
                 SettingsSliderRow(title: "悬停展开", value: $prefs.hoverDelay, range: 0.05...0.8)
                 SettingsSliderRow(title: "移开收起", value: $prefs.leaveDelay, range: 0.05...0.8)
-                SettingsHint("展开后点顶栏的图钉可以保持展开，按 Esc 收起；左右滑动触控板，或在顶栏、底部切换条上滚动滚轮可以翻页。")
+                SettingsDivider()
+                SettingsRow("全局呼出热键") {
+                    Picker("", selection: $prefs.toggleHotKey) {
+                        ForEach(IslandHotKey.allCases) { key in
+                            Text(key.title).tag(key)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                SettingsHint("随时用热键呼出或收起小岛；呼出或点按展开后可按 Esc 收起、← / → 翻页、⌘1–⌘9 直达功能页，也可点顶栏图钉保持展开。")
             }
 
             SettingsSection("提示") {
@@ -673,55 +683,17 @@ struct SkinPreview: View {
         let palette = IslandPalette.for(skin)
         ZStack {
             switch skin {
-            case .classicBlack:
-                shape.fill(Color.black)
-            case .cream:
-                shape.fill(IslandSurface.cream)
-                    .overlay(shape.stroke(Color(red: 0.55, green: 0.38, blue: 0.22).opacity(0.25), lineWidth: 0.8).clipShape(shape))
-            case .glassLight:
-                ZStack {
-                    Rectangle().fill(.ultraThinMaterial)
-                    Color.white.opacity(0.55)
-                }
-                .environment(\.colorScheme, .light)
-                .clipShape(shape)
-                .overlay(shape.stroke(Color.white.opacity(0.8), lineWidth: 0.8).clipShape(shape))
-            case .darkGlass:
-                ZStack {
-                    Rectangle().fill(.ultraThinMaterial)
-                    LinearGradient(colors: [Color.black, Color.black.opacity(0.7), Color.black.opacity(0.35)], startPoint: .top, endPoint: .bottom)
-                }
-                .environment(\.colorScheme, .dark)
-                .clipShape(shape)
-                .overlay(shape.stroke(Color.white.opacity(0.12), lineWidth: 0.8).clipShape(shape))
-            case .fluid:
-                ZStack {
-                    Rectangle().fill(.ultraThinMaterial)
-                    LinearGradient(colors: [Color(white: 0.2).opacity(0.75), Color(white: 0.12).opacity(0.45)], startPoint: .top, endPoint: .bottom)
-                    LinearGradient(colors: [Color(hex: 0xC85C8E).opacity(0.35), Color.clear], startPoint: .leading, endPoint: .trailing)
-                    RadialGradient(colors: [Color.white.opacity(0.22), Color.clear], center: UnitPoint(x: 0.7, y: 0.6), startRadius: 0, endRadius: 40)
-                }
-                .environment(\.colorScheme, .dark)
-                .clipShape(shape)
-                .overlay(shape.stroke(Color.white.opacity(0.14), lineWidth: 0.8).clipShape(shape))
             case .liquidGlass:
                 ZStack {
                     Rectangle().fill(.ultraThinMaterial)
-                    LinearGradient(colors: [Color.white.opacity(0.28), Color(red: 0.52, green: 0.90, blue: 0.86).opacity(0.14), Color(red: 0.08, green: 0.14, blue: 0.22).opacity(0.34)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-                    RadialGradient(colors: [Color.white.opacity(0.38), Color(red: 0.62, green: 0.92, blue: 1.0).opacity(0.12), Color.clear],
-                                   center: UnitPoint(x: 0.26, y: 0.22), startRadius: 0, endRadius: 36)
+                    LinearGradient(colors: [Color.white.opacity(0.16), Color.clear],
+                                   startPoint: .top, endPoint: .center)
+                    RadialGradient(colors: [Color.white.opacity(0.24), Color(red: 0.72, green: 0.92, blue: 1.0).opacity(0.06), Color.clear],
+                                   center: UnitPoint(x: 0.30, y: 0.28), startRadius: 0, endRadius: 34)
                 }
                 .environment(\.colorScheme, .dark)
                 .clipShape(shape)
-                .overlay(
-                    shape.stroke(
-                        LinearGradient(colors: [Color.white.opacity(0.9), Color(red: 0.52, green: 0.90, blue: 0.86).opacity(0.55), Color.white.opacity(0.45)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing),
-                        lineWidth: 1.0
-                    )
-                    .clipShape(shape)
-                )
+                .shadow(color: .black.opacity(0.22), radius: 5, y: 2)
             case .prismWave:
                 ZStack {
                     LinearGradient(colors: [Color(red: 0.02, green: 0.02, blue: 0.04), Color(red: 0.03, green: 0.04, blue: 0.08).opacity(0.86), Color(red: 0.06, green: 0.09, blue: 0.15).opacity(0.48)],
@@ -739,19 +711,51 @@ struct SkinPreview: View {
                 .clipShape(shape)
                 .overlay(
                     shape.stroke(
-                        LinearGradient(colors: [Color(red: 0.96, green: 0.68, blue: 0.34).opacity(0.75), Color.white.opacity(0.8), Color(red: 0.34, green: 0.76, blue: 0.98).opacity(0.8)],
+                        LinearGradient(colors: [Color(red: 0.96, green: 0.68, blue: 0.34).opacity(0.55), Color.white.opacity(0.55), Color(red: 0.34, green: 0.76, blue: 0.98).opacity(0.55)],
                                        startPoint: .topLeading, endPoint: .bottomTrailing),
-                        lineWidth: 0.95
+                        lineWidth: 0.85
                     )
                     .clipShape(shape)
                 )
-            case .transparent:
-                shape
-                    .fill(Color.black.opacity(0.08))
-                    .overlay(
-                        shape.stroke(Color.white.opacity(0.32), style: StrokeStyle(lineWidth: 0.8, dash: [3, 2]))
-                            .clipShape(shape)
+            case .aurora:
+                ZStack {
+                    LinearGradient(colors: [Color(red: 0.024, green: 0.040, blue: 0.090), Color(red: 0.034, green: 0.060, blue: 0.128).opacity(0.86)],
+                                   startPoint: .top, endPoint: .bottom)
+                    LinearGradient(colors: [Color(red: 0.18, green: 0.82, blue: 0.68).opacity(0.65), Color(red: 0.24, green: 0.66, blue: 0.94).opacity(0.58), Color(red: 0.48, green: 0.42, blue: 0.88).opacity(0.55)],
+                                   startPoint: .leading, endPoint: .trailing)
+                    .frame(height: 12)
+                    .blur(radius: 6)
+                    .offset(y: 9)
+                }
+                .clipShape(shape)
+                .overlay(
+                    shape.stroke(
+                        LinearGradient(colors: [Color(red: 0.18, green: 0.82, blue: 0.68).opacity(0.24), Color(red: 0.48, green: 0.42, blue: 0.88).opacity(0.24)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                        lineWidth: 0.8
                     )
+                    .clipShape(shape)
+                )
+            case .darkGlass:
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    LinearGradient(colors: [Color.black, Color.black.opacity(0.74), Color.black.opacity(0.36)], startPoint: .top, endPoint: .bottom)
+                    LinearGradient(colors: [Color(hex: 0xC85C8E).opacity(0.26), Color.clear], startPoint: .leading, endPoint: .trailing)
+                    RadialGradient(colors: [Color.white.opacity(0.18), Color.clear], center: UnitPoint(x: 0.72, y: 0.62), startRadius: 0, endRadius: 36)
+                }
+                .environment(\.colorScheme, .dark)
+                .clipShape(shape)
+                .overlay(shape.stroke(Color.white.opacity(0.12), lineWidth: 0.8).clipShape(shape))
+            case .glassLight:
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    Color.white.opacity(0.55)
+                }
+                .environment(\.colorScheme, .light)
+                .clipShape(shape)
+                .overlay(shape.stroke(Color.white.opacity(0.5), lineWidth: 0.8).clipShape(shape))
+            case .classicBlack:
+                shape.fill(Color.black)
             }
             // 一行示意文字，看看这个皮肤上的字是什么颜色。
             HStack(spacing: 5) {
@@ -762,7 +766,7 @@ struct SkinPreview: View {
                 Capsule().fill(palette.ink.opacity(0.25)).frame(width: 26, height: 3)
             }
             .foregroundStyle(palette.ink.opacity(0.9))
-            .shadow(color: skin == .transparent ? .black.opacity(0.55) : .clear, radius: 1.5, y: 0.5)
+            .shadow(color: skin == .liquidGlass ? .black.opacity(0.45) : .clear, radius: 1.5, y: 0.5)
             .offset(y: 6)
         }
     }

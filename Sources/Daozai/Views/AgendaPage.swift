@@ -19,8 +19,14 @@ struct AgendaPage: View {
         case .granted:
             ZStack {
                 if editor.isEditing {
-                    EventIslandEditor(editor: editor, calendar: calendar)
-                        .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color.ink.opacity(0.06))
+                        EventIslandEditor(editor: editor, calendar: calendar)
+                            .padding(.horizontal, 11)
+                            .padding(.vertical, 9)
+                    }
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
                 } else {
                     HStack(alignment: .top, spacing: 14) {
                         MonthGridView(calendar: calendar, clock: clock)
@@ -287,7 +293,7 @@ struct DayAgenda: View {
     }
 }
 
-/// 岛上的日程编辑。
+/// 全宽沉浸式日程编辑卡片：宽敞多行折行标题（支持 ⌘C/⌘V/⌘X/⌘A/⌘Z）、地点/会议链接输入与快捷时长。
 struct EventIslandEditor: View {
     @ObservedObject var editor: EventEditor
     let calendar: CalendarService
@@ -296,15 +302,49 @@ struct EventIslandEditor: View {
 
     var body: some View {
         let calendars = calendar.writableCalendars
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Image(systemName: editor.editingID == nil ? "calendar.badge.plus" : "pencil")
-                    .font(.system(size: 12, weight: .semibold))
+                Image(systemName: editor.editingID == nil ? "calendar.badge.plus" : "pencil.circle.fill")
+                    .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(Self.orange)
+                Text(editor.editingID == nil ? "新建日程" : "编辑日程")
+                    .font(.system(size: 12.5, weight: .semibold))
+                Text("回车保存 · ⌘C/⌘V 编辑 · Esc 取消")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color.ink.opacity(0.42))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                if editor.editingID != nil {
+                    Button(editor.confirmingDelete ? "再点一次删除" : "删除") {
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { editor.deleteTapped() }
+                    }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.red.opacity(0.9))
+                }
+            }
+
+            IslandTextEditor(
+                text: $editor.title,
+                placeholder: "输入日程标题，支持多行折行与 ⌘V 粘贴…",
+                focusRequest: editor.focusRequest,
+                fontSize: 13.5,
+                onSubmit: { withAnimation(Motion.page) { editor.commit() } },
+                onCancel: { withAnimation(Motion.page) { editor.cancel() } }
+            )
+            .frame(height: 46)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.ink.opacity(0.08)))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Self.orange.opacity(0.65), lineWidth: 1))
+
+            HStack(spacing: 6) {
+                Image(systemName: "mappin.and.ellipse")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color.ink.opacity(0.5))
                 IslandTextField(
-                    text: $editor.title,
-                    placeholder: "日程名称，回车保存，Esc 取消",
-                    focusRequest: editor.focusRequest,
+                    text: $editor.location,
+                    placeholder: "地点或线上会议链接（可选，粘贴链接后支持一键入会）",
+                    focusRequest: 0,
+                    fontSize: 11.5,
                     onSubmit: { withAnimation(Motion.page) { editor.commit() } },
                     onCancel: { withAnimation(Motion.page) { editor.cancel() } }
                 )
@@ -312,10 +352,9 @@ struct EventIslandEditor: View {
             }
             .padding(.horizontal, 8)
             .frame(height: 26)
-            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.ink.opacity(0.08)))
-            .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(Self.orange.opacity(0.65), lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.ink.opacity(0.07)))
 
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Button {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { editor.allDay.toggle() }
                 } label: {
@@ -340,6 +379,11 @@ struct EventIslandEditor: View {
                     .datePickerStyle(.field)
                     .controlSize(.small)
                     .fixedSize()
+                if !editor.allDay {
+                    durationChip("30分", minutes: 30)
+                    durationChip("1小时", minutes: 60)
+                    durationChip("2小时", minutes: 120)
+                }
                 Spacer(minLength: 0)
             }
 
@@ -374,42 +418,27 @@ struct EventIslandEditor: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .help("提醒")
-                Spacer(minLength: 0)
-            }
 
-            HStack(spacing: 10) {
                 if let error = editor.error {
                     Text(error)
                         .font(.system(size: 10))
                         .foregroundStyle(.orange)
                         .lineLimit(1)
                         .transition(.opacity)
-                } else {
-                    Text("保存到系统「日历」，同一账户的其他设备也能看到")
-                        .font(.system(size: 9.5))
-                        .foregroundStyle(Color.ink.opacity(0.4))
-                        .lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                if editor.editingID != nil {
-                    Button(editor.confirmingDelete ? "再点一次删除" : "删除") {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { editor.deleteTapped() }
-                    }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 10.5, weight: .semibold))
-                    .foregroundStyle(.red.opacity(0.9))
-                }
                 Button("取消") { withAnimation(Motion.page) { editor.cancel() } }
                     .buttonStyle(.plain)
-                    .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(Color.ink.opacity(0.6))
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Color.ink.opacity(0.62))
+                    .padding(.horizontal, 6)
                 Button {
                     withAnimation(Motion.page) { editor.commit() }
                 } label: {
                     Text("保存")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .padding(.horizontal, 12)
-                        .frame(height: 22)
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 14)
+                        .frame(height: 24)
                         .foregroundStyle(Color.white)
                         .background(Capsule().fill(Self.orange))
                 }
@@ -418,6 +447,21 @@ struct EventIslandEditor: View {
             .animation(.easeOut(duration: 0.2), value: editor.error)
         }
         .foregroundStyle(Color.ink)
+    }
+
+    private func durationChip(_ title: String, minutes: Int) -> some View {
+        let active = editor.durationMinutes == minutes
+        return Button {
+            withAnimation(.spring(response: 0.25, dampingFraction: 0.75)) { editor.setDuration(minutes: minutes) }
+        } label: {
+            Text(title)
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(active ? Color.white : Color.ink.opacity(0.68))
+                .padding(.horizontal, 6)
+                .frame(height: 20)
+                .background(Capsule().fill(active ? Self.orange : Color.ink.opacity(0.08)))
+        }
+        .buttonStyle(PressScaleStyle())
     }
 }
 

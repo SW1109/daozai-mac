@@ -40,13 +40,29 @@ final class LyricsService: ObservableObject {
             .receive(on: RunLoop.main)
             .sink { [weak self] track in self?.trackChanged(track) }
             .store(in: &cancellables)
+        syncTimer()
+    }
 
-        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.tick() }
+    static func shouldPoll(state: State, isPlaying: Bool) -> Bool {
+        guard isPlaying else { return false }
+        if case .synced = state { return true }
+        return false
+    }
+
+    private func syncTimer() {
+        let shouldRun = Self.shouldPoll(state: state, isPlaying: player?.current?.isPlaying == true)
+        if shouldRun {
+            guard timer == nil else { return }
+            let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.tick() }
+            }
+            timer.tolerance = 0.05
+            RunLoop.main.add(timer, forMode: .common)
+            self.timer = timer
+        } else {
+            timer?.invalidate()
+            timer = nil
         }
-        timer.tolerance = 0.05
-        RunLoop.main.add(timer, forMode: .common)
-        self.timer = timer
     }
 
     func stop() {
@@ -68,6 +84,7 @@ final class LyricsService: ObservableObject {
             task?.cancel()
             state = .idle
             updateLine()
+            syncTimer()
             return
         }
         // 只看歌名、歌手：同一首歌暂停 / 继续、换播放来源不重新查。
@@ -77,6 +94,7 @@ final class LyricsService: ObservableObject {
             load(track, manual: false)
         }
         updateLine()
+        syncTimer()
     }
 
     private func load(_ track: NowPlaying, manual: Bool) {
@@ -102,6 +120,7 @@ final class LyricsService: ObservableObject {
                 self.state = .unavailable(error.label)
             }
             self.updateLine()
+            self.syncTimer()
         }
     }
 

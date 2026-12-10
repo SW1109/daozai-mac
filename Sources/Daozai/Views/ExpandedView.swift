@@ -75,6 +75,8 @@ struct ExpandedView: View {
                         calendar: model.calendar,
                         weather: model.weather,
                         bluetooth: model.bluetooth,
+                        todos: model.todos,
+                        focus: model.focus,
                         onSelectPage: { target in
                             withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
                                 model.openPage(target)

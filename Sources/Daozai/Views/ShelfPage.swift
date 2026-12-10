@@ -28,10 +28,8 @@ struct ShelfPage: View {
                     }
                     smallButton("添加", symbol: "plus") { shelf.chooseFiles() }
                         .help("从电脑选择文件")
-                } else if clipboard.enabled && clipboard.list.items.contains(where: { !$0.pinned }) {
-                    clearButton(confirming: clipboard.confirmingClear, help: "清空未固定的记录") {
-                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { clipboard.clearTapped() }
-                    }
+                } else if clipboard.enabled {
+                    clipboardToolbar
                 }
             }
             ZStack {
@@ -39,7 +37,7 @@ struct ShelfPage: View {
                     ShelfFiles(shelf: shelf)
                         .transition(.opacity.combined(with: .offset(x: -14)))
                 } else {
-                    ClipboardList(clipboard: clipboard)
+                    ClipboardList(clipboard: clipboard, todos: model.todos)
                         .transition(.opacity.combined(with: .offset(x: 14)))
                 }
                 if model.isDraggingFiles {
@@ -64,7 +62,10 @@ struct ShelfPage: View {
     private func tab(_ value: ShelfStore.Tab, _ title: String) -> some View {
         let selected = shelf.tab == value
         return Button {
-            withAnimation(Motion.page) { shelf.tab = value }
+            withAnimation(Motion.page) {
+                shelf.tab = value
+                if value == .files { clipboard.endSearch() }
+            }
         } label: {
             Text(title)
                 .font(.system(size: 11.5, weight: .bold))
@@ -74,6 +75,71 @@ struct ShelfPage: View {
                 .background(Capsule().fill(selected ? Color.ink.opacity(0.22) : Color.clear))
         }
         .buttonStyle(PressScaleStyle())
+    }
+
+    @ViewBuilder
+    private var clipboardToolbar: some View {
+        HStack(spacing: 5) {
+            if clipboard.isSearching {
+                HStack(spacing: 4) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(Color.ink.opacity(0.5))
+                    IslandTextField(
+                        text: $clipboard.searchQuery,
+                        placeholder: "搜剪贴板…",
+                        focusRequest: clipboard.searchFocusRequest,
+                        fontSize: 11,
+                        onSubmit: {},
+                        onCancel: { withAnimation(Motion.page) { clipboard.endSearch() } }
+                    )
+                    .frame(width: 108, height: 16)
+                    Button {
+                        withAnimation(Motion.page) { clipboard.endSearch() }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Color.ink.opacity(0.45))
+                    }
+                    .buttonStyle(.plain)
+                    .help("关闭搜索（Esc）")
+                }
+                .padding(.horizontal, 7)
+                .frame(height: 20)
+                .background(Capsule().fill(Color.ink.opacity(0.11)))
+                .transition(.opacity.combined(with: .scale(scale: 0.94)))
+            } else {
+                smallButton("搜索", symbol: "magnifyingglass") {
+                    withAnimation(Motion.page) { clipboard.beginSearch() }
+                }
+                .help("按关键词检索剪贴板历史")
+            }
+
+            let pinnedCount = clipboard.list.items.filter(\.pinned).count
+            Button {
+                withAnimation(Motion.page) { clipboard.pinnedOnly.toggle() }
+            } label: {
+                HStack(spacing: 3) {
+                    Image(systemName: clipboard.pinnedOnly ? "pin.fill" : "pin")
+                        .font(.system(size: 9, weight: .semibold))
+                    Text(pinnedCount > 0 ? "固定 \(pinnedCount)" : "仅固定")
+                        .font(.system(size: 10, weight: .semibold))
+                        .monospacedDigit()
+                }
+                .foregroundStyle(clipboard.pinnedOnly ? Color.white : Color.ink.opacity(0.75))
+                .padding(.horizontal, 8)
+                .frame(height: 20)
+                .background(Capsule().fill(clipboard.pinnedOnly ? Color(red: 0.35, green: 0.62, blue: 1) : Color.ink.opacity(0.1)))
+            }
+            .buttonStyle(PressScaleStyle())
+            .help("只显示已固定的剪贴板内容")
+
+            if clipboard.list.items.contains(where: { !$0.pinned }) {
+                clearButton(confirming: clipboard.confirmingClear, help: "清空未固定的记录") {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { clipboard.clearTapped() }
+                }
+            }
+        }
     }
 
     private func smallButton(_ title: String, symbol: String, action: @escaping () -> Void) -> some View {
@@ -252,8 +318,10 @@ struct DropOverlay: View {
 
 struct ClipboardList: View {
     @ObservedObject var clipboard: ClipboardHistory
+    let todos: TodoStore
 
     var body: some View {
+        let visible = clipboard.filteredItems
         if !clipboard.enabled {
             VStack(spacing: 6) {
                 Text("剪贴板记录已关闭")
@@ -287,17 +355,39 @@ struct ClipboardList: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(dashed)
+        } else if visible.isEmpty {
+            VStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 19, weight: .medium))
+                    .foregroundStyle(Color.ink.opacity(0.45))
+                Text("没有匹配的记录")
+                    .font(.system(size: 11.5, weight: .semibold))
+                Button("清空筛选") {
+                    withAnimation(Motion.page) {
+                        clipboard.pinnedOnly = false
+                        clipboard.endSearch()
+                    }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 10.5, weight: .semibold))
+                .padding(.horizontal, 10)
+                .frame(height: 21)
+                .background(Capsule().fill(Color.ink.opacity(0.12)))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.ink.opacity(0.05)))
         } else {
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 1) {
-                    ForEach(clipboard.list.items) { clip in
-                        ClipRow(clip: clip, clipboard: clipboard, flashing: clipboard.flashID == clip.id)
+                    ForEach(visible) { clip in
+                        ClipRow(clip: clip, clipboard: clipboard, todos: todos, flashing: clipboard.flashID == clip.id)
                             .transition(.opacity.combined(with: .move(edge: .top)))
                     }
                 }
                 .padding(5)
-                .animation(.spring(response: 0.35, dampingFraction: 0.82), value: clipboard.list)
+                .animation(.spring(response: 0.35, dampingFraction: 0.82), value: visible)
             }
+            .onDisappear { clipboard.endSearch() }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.ink.opacity(0.05)))
             .overlay(alignment: .bottom) {
@@ -324,6 +414,7 @@ struct ClipboardList: View {
 struct ClipRow: View {
     let clip: Clip
     @ObservedObject var clipboard: ClipboardHistory
+    let todos: TodoStore
     let flashing: Bool
 
     private static let blue = Color(red: 0.35, green: 0.62, blue: 1)
@@ -378,6 +469,20 @@ struct ClipRow: View {
             .onHover { inside in
                 withAnimation(.easeOut(duration: 0.1)) {
                     if inside { clipboard.hoveredID = clip.id } else if clipboard.hoveredID == clip.id { clipboard.hoveredID = nil }
+                }
+            }
+            .contextMenu {
+                Button("复制内容") { clipboard.copy(clip) }
+                Button(clip.pinned ? "取消固定" : "固定（清空时保留）") {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { clipboard.togglePin(clip) }
+                }
+                Button("转为待办") {
+                    todos.add(ClipList.preview(clip.text))
+                    clipboard.showToast("已加入待办")
+                }
+                Divider()
+                Button("删除这条记录", role: .destructive) {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { clipboard.remove(clip) }
                 }
             }
 

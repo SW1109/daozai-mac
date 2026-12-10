@@ -6,10 +6,13 @@ struct TodayPage: View {
     @ObservedObject var calendar: CalendarService
     @ObservedObject var weather: WeatherService
     @ObservedObject var bluetooth: BluetoothService
+    @ObservedObject var todos: TodoStore
+    @ObservedObject var focus: FocusTimer
     var onSelectPage: ((IslandPage) -> Void)?
 
     var body: some View {
         let lunar = LunarCache.shared.info(for: clock.now)
+        let todoProgress = todos.progress(today: DayKey.string(clock.now))
         HStack(alignment: .center, spacing: 18) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(ClockOptions.current.text(clock.now))
@@ -37,6 +40,42 @@ struct TodayPage: View {
                     .buttonStyle(.plain)
                     .padding(.top, 2)
                     .help("点按查看日程")
+                }
+                if focus.running || todoProgress.total > 0 {
+                    HStack(spacing: 6) {
+                        if focus.running {
+                            Button {
+                                onSelectPage?(.focus)
+                            } label: {
+                                Label(focus.clockText, systemImage: focus.phase == .focus ? "timer" : "cup.and.saucer.fill")
+                                    .font(.system(size: 10.5, weight: .semibold))
+                                    .monospacedDigit()
+                                    .foregroundStyle(focus.phase == .rest ? FocusPage.rest : FocusPage.focusTop)
+                                    .padding(.horizontal, 7)
+                                    .frame(height: 20)
+                                    .background(Capsule().fill(Color.ink.opacity(0.08)))
+                            }
+                            .buttonStyle(.plain)
+                            .help("正在\(focus.phase.label)，点按进入专注页")
+                        }
+                        if todoProgress.total > 0 {
+                            let allDone = todoProgress.done == todoProgress.total
+                            Button {
+                                onSelectPage?(.todo)
+                            } label: {
+                                Label(allDone ? "待办已清" : "待办 \(todoProgress.done)/\(todoProgress.total)", systemImage: "checklist")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .monospacedDigit()
+                                    .foregroundStyle(allDone ? Color.green : Color.ink.opacity(0.78))
+                                    .padding(.horizontal, 7)
+                                    .frame(height: 20)
+                                    .background(Capsule().fill(Color.ink.opacity(0.08)))
+                            }
+                            .buttonStyle(.plain)
+                            .help("点按查看今日待办")
+                        }
+                    }
+                    .padding(.top, 2)
                 }
             }
 

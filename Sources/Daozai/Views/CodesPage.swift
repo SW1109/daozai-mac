@@ -5,7 +5,8 @@ import SwiftUI
 struct CodesPage: View {
     @ObservedObject var codes: CodeCenter
     @ObservedObject var mail: MailService
-    @ObservedObject var clock: ClockService
+    /// 不订阅每秒时钟，改用 15 秒周期刷新「几分钟前」时间。
+    let clock: ClockService
     @ObservedObject var prefs: Preferences
 
     var body: some View {
@@ -31,19 +32,21 @@ struct CodesPage: View {
                 .background(Capsule().fill(Color.ink.opacity(0.14)))
             }
         } else {
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 6) {
-                    ForEach(codes.entries.prefix(8)) { entry in
-                        CodeRow(entry: entry, now: clock.now, copied: codes.lastCopied == entry.code) {
-                            codes.copy(entry.code)
+            TimelineView(.periodic(from: .now, by: 15)) { context in
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 6) {
+                        ForEach(codes.entries.prefix(8)) { entry in
+                            CodeRow(entry: entry, now: context.date, copied: codes.lastCopied == entry.code) {
+                                codes.copy(entry.code)
+                            }
                         }
+                        Text(sourceSummary)
+                            .font(.system(size: 9))
+                            .foregroundStyle(Color.ink.opacity(0.35))
+                            .padding(.top, 2)
                     }
-                    Text(sourceSummary)
-                        .font(.system(size: 9))
-                        .foregroundStyle(Color.ink.opacity(0.35))
-                        .padding(.top, 2)
+                    .padding(.vertical, 4)
                 }
-                .padding(.vertical, 4)
             }
         }
     }

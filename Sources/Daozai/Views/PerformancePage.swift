@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// 展开后的「性能」页：上面五个页签（总览、CPU、内存、磁盘、网络，带读数和迷你曲线），下面是对应内容。
+/// 展开后的「性能」页：上面六个页签（总览、CPU、GPU、内存、磁盘、网络，带读数和迷你曲线），下面是对应内容。
 /// 版式参考岛仔 performance_ui.rs：详情页左边一个大环和几行读数，右边是一分钟曲线、构成和程序排行。
 struct PerformancePage: View {
     @ObservedObject var performance: PerformanceService
 
     static let cpuColor = Color(red: 0.35, green: 0.85, blue: 0.55)
+    static let gpuColor = Color(red: 0.96, green: 0.48, blue: 0.58)
     static let memoryColor = Color(red: 0.38, green: 0.62, blue: 1.0)
     static let diskColor = Color(red: 1.0, green: 0.66, blue: 0.3)
     static let networkColor = Color(red: 0.72, green: 0.5, blue: 1.0)
@@ -13,6 +14,7 @@ struct PerformancePage: View {
     static func color(_ view: PerformanceView) -> Color {
         switch view {
         case .overview, .cpu: return cpuColor
+        case .gpu: return gpuColor
         case .memory: return memoryColor
         case .disk: return diskColor
         case .network: return networkColor
@@ -27,6 +29,7 @@ struct PerformancePage: View {
                     switch performance.view {
                     case .overview: overview(sample)
                     case .cpu: CPUDetail(performance: performance, sample: sample)
+                    case .gpu: GPUDetail(performance: performance, sample: sample)
                     case .memory: MemoryDetail(performance: performance, sample: sample)
                     case .disk: DiskDetail(performance: performance, sample: sample)
                     case .network: NetworkDetail(performance: performance, sample: sample)
@@ -72,8 +75,37 @@ struct PerformancePage: View {
                           series: performance.history.map { $0.diskRead + $0.diskWrite }, color: Self.diskColor)
                 }
             }
-            CoreStrip(cores: sample.cores)
-                .frame(height: 12)
+            HStack(spacing: 8) {
+                CoreStrip(cores: sample.cores)
+                    .frame(height: 12)
+                if let gpu = sample.gpu {
+                    Button {
+                        withAnimation(Motion.page) { performance.view = .gpu }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Circle().fill(Self.gpuColor).frame(width: 5, height: 5)
+                            Text("GPU")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .foregroundStyle(Color.ink.opacity(0.6))
+                            Text(percent(gpu))
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .monospacedDigit()
+                            if let mem = sample.gpuMemoryUsed {
+                                Text(ByteFormat.size(mem))
+                                    .font(.system(size: 9))
+                                    .monospacedDigit()
+                                    .foregroundStyle(Color.ink.opacity(0.5))
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .frame(height: 18)
+                        .background(Capsule().fill(Color.ink.opacity(0.07)))
+                    }
+                    .buttonStyle(PressScaleStyle())
+                    .fixedSize()
+                    .help("点按查看 GPU 利用率与显存详情")
+                }
+            }
         }
     }
 
@@ -210,7 +242,7 @@ private struct PerformanceTabs: View {
                         .foregroundStyle(Color.ink.opacity(selected ? 1 : 0.8))
                 }
             }
-            .padding(.horizontal, 7)
+            .padding(.horizontal, 5)
             .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -231,6 +263,7 @@ private struct PerformanceTabs: View {
         switch view {
         case .overview: return ""
         case .cpu: return "\(Int((sample.cpu * 100).rounded()))%"
+        case .gpu: return percent(sample.gpu)
         case .memory: return "\(Int((sample.memoryFraction * 100).rounded()))%"
         case .disk: return ByteFormat.rate(sample.diskRead + sample.diskWrite)
         case .network: return ByteFormat.rate(sample.download)
@@ -470,6 +503,59 @@ private struct CPUDetail: View {
                 .frame(height: 10)
             PerfSection(title: "占用 CPU 最多的程序")
             ProcessRows(items: performance.topCPU, color: color, format: { percent($0) }, empty: "都很空闲")
+        }
+    }
+}
+
+// MARK: - GPU
+
+private struct GPUDetail: View {
+    @ObservedObject var performance: PerformanceService
+    let sample: SystemSample
+
+    var body: some View {
+        let color = PerformancePage.gpuColor
+        if let gpu = sample.gpu {
+            let gpuSeries = performance.history.compactMap { $0.gpu }
+            let peakGPU = gpuSeries.max() ?? gpu
+            let memUsed = sample.gpuMemoryUsed ?? 0
+            let memAlloc = max(sample.gpuMemoryAlloc ?? 0, memUsed)
+            PerfDetailLayout(
+                ring: PerfRing(value: gpu, big: percent(gpu), unit: "GPU 占用", color: color),
+                rows: [
+                    ("渲染器", percent(sample.gpuRenderer)),
+                    ("分块器", percent(sample.gpuTiler)),
+                    ("已用显存", sample.gpuMemoryUsed.map { ByteFormat.size($0) } ?? "—"),
+                    ("已分配", sample.gpuMemoryAlloc.map { ByteFormat.size($0) } ?? "—"),
+                ]
+            ) {
+                PerfSection(title: "最近一分钟", note: "峰值 \(percent(peakGPU))")
+                Sparkline(values: performance.history.map { $0.gpu ?? 0 }, maximum: 1, color: color)
+                    .frame(height: 28)
+                if memAlloc > 0 {
+                    PerfSection(title: "系统共享显存", note: "\(ByteFormat.size(memUsed)) / \(ByteFormat.size(memAlloc))")
+                    UsageBar(segments: [
+                        (Double(memUsed) / Double(memAlloc), color),
+                        (Double(memAlloc - memUsed) / Double(memAlloc), Color.ink.opacity(0.14)),
+                    ])
+                }
+                Text("通过系统 IOKit 图形加速接口实时读取，无需额外权限。")
+                    .font(.system(size: 9))
+                    .foregroundStyle(Color.ink.opacity(0.4))
+                    .padding(.top, 2)
+            }
+        } else {
+            VStack(spacing: 6) {
+                Image(systemName: "cpu")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(Color.ink.opacity(0.45))
+                Text("当前机型暂未返回 GPU 统计")
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text("支持搭载 Apple 芯片或汇报 PerformanceStatistics 的设备")
+                    .font(.system(size: 10))
+                    .foregroundStyle(Color.ink.opacity(0.45))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }

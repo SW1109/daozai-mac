@@ -3,12 +3,15 @@ import SwiftUI
 /// 展开后的「天气」页：实况 + 七日预报。
 struct WeatherPage: View {
     @ObservedObject var weather: WeatherService
-    @ObservedObject var clock: ClockService
+    /// 不订阅每秒时钟，改用 60 秒周期更新日照进度与更新时间。
+    let clock: ClockService
 
     var body: some View {
         if let snapshot = weather.snapshot {
             VStack(spacing: 8) {
-                current(snapshot)
+                TimelineView(.periodic(from: .now, by: 60)) { context in
+                    current(snapshot, now: context.date)
+                }
                 forecast(snapshot)
             }
             .padding(.vertical, 2)
@@ -36,7 +39,7 @@ struct WeatherPage: View {
         }
     }
 
-    private func current(_ snapshot: WeatherSnapshot) -> some View {
+    private func current(_ snapshot: WeatherSnapshot, now: Date) -> some View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: snapshot.kind.symbol)
                 .symbolRenderingMode(.multicolor)
@@ -52,7 +55,7 @@ struct WeatherPage: View {
                         .font(.system(size: 13, weight: .semibold))
                 }
                 HStack(spacing: 5) {
-                    Text(placeLine(snapshot))
+                    Text(placeLine(snapshot, now: now))
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(Color.ink.opacity(0.5))
                         .lineLimit(1)
@@ -85,7 +88,7 @@ struct WeatherPage: View {
                 HStack(spacing: 8) {
                     if let wind = snapshot.wind { detail("wind", String(format: "%.0f km/h", wind)) }
                     if let times = snapshot.sunTimes {
-                        SunProgressView(times: times, now: clock.now)
+                        SunProgressView(times: times, now: now)
                     } else if let sunrise = snapshot.sunrise, let sunset = snapshot.sunset {
                         detail("sunrise.fill", "\(sunrise)–\(sunset)")
                     }
@@ -125,9 +128,9 @@ struct WeatherPage: View {
         .background(RoundedRectangle(cornerRadius: 10).fill(Color.ink.opacity(0.06)))
     }
 
-    private func placeLine(_ snapshot: WeatherSnapshot) -> String {
+    private func placeLine(_ snapshot: WeatherSnapshot, now: Date) -> String {
         var parts = [snapshot.auto ? "\(snapshot.place)（自动定位）" : snapshot.place]
-        let minutes = Int(clock.now.timeIntervalSince(snapshot.at) / 60)
+        let minutes = Int(now.timeIntervalSince(snapshot.at) / 60)
         parts.append(minutes < 1 ? "刚刚更新" : "\(minutes) 分钟前更新")
         if weather.error != nil { parts.append("刷新失败") }
         return parts.joined(separator: " · ")

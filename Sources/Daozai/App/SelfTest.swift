@@ -394,6 +394,10 @@ enum SelfTest {
             check("CPU 占用在 0–100% 之间（\(Int(sample.cpu * 100))%，\(sample.cores.count) 个核心）", (0...1).contains(sample.cpu) && !sample.cores.isEmpty)
             check("内存：\(ByteFormat.size(sample.memoryUsed)) / \(ByteFormat.size(sample.memoryTotal))，压力\(sample.memoryPressure.label)", sample.memoryTotal > 0 && sample.memoryUsed <= sample.memoryTotal)
             check("网络 ↓\(ByteFormat.rate(sample.download)) ↑\(ByteFormat.rate(sample.upload))，磁盘 读\(ByteFormat.rate(sample.diskRead)) 写\(ByteFormat.rate(sample.diskWrite))", sample.download >= 0 && sample.diskRead >= 0)
+            if let gpu = sample.gpu {
+                let memText = sample.gpuMemoryUsed.map { "，显存 \(ByteFormat.size($0))" } ?? ""
+                print("    GPU：\(Int((gpu * 100).rounded()))%\(memText)")
+            }
         } else {
             check("第二次采样", false)
         }
@@ -860,7 +864,7 @@ enum SelfTest {
                 check("「\(expression.assetName)」末帧编号", expression.frame(at: expression.duration) == 15)
                 if let darkFrame = PetExpressionImages.shared.frameImage(expression, frame: 0, palette: .for(.classicBlack)) {
                     check("「\(expression.assetName)」能解出单帧（深色皮肤）", darkFrame.width > 0 && darkFrame.height > 0)
-                    if let lightFrame = PetExpressionImages.shared.frameImage(expression, frame: 0, palette: .for(.cream)) {
+                    if let lightFrame = PetExpressionImages.shared.frameImage(expression, frame: 0, palette: .for(.glassLight)) {
                         check("「\(expression.assetName)」浅色皮肤换色后尺寸不变", lightFrame.width == darkFrame.width && lightFrame.height == darkFrame.height)
                     } else {
                         check("「\(expression.assetName)」浅色皮肤能换色", false)
@@ -1249,14 +1253,124 @@ enum SelfTest {
         }
 
         print("▸ 皮肤")
-        check("八款皮肤", IslandSkin.allCases.count == 8 && IslandSkin.migrate("darkGlass") == .darkGlass && IslandSkin.migrate("cream") == .cream
-              && IslandSkin.migrate("liquidGlass") == .liquidGlass && IslandSkin.migrate("prismWave") == .prismWave
-              && IslandSkin.migrate("transparent") == .transparent && IslandSkin.migrate("removed") == .darkGlass)
-        check("浅色皮肤用深色文字、动态皮肤启用指针跟踪", IslandPalette.for(.cream).light && IslandPalette.for(.glassLight).light
-              && !IslandPalette.for(.fluid).light && !IslandPalette.for(.liquidGlass).light
-              && !IslandPalette.for(.prismWave).light && !IslandPalette.for(.transparent).light
-              && IslandSkin.liquidGlass.tracksPointer && IslandSkin.prismWave.tracksPointer && !IslandSkin.transparent.tracksPointer
+        check("六款精选皮肤与旧版平滑迁移",
+              IslandSkin.allCases.count == 6
+              && IslandSkin.migrate("liquidGlass") == .liquidGlass
+              && IslandSkin.migrate("prismWave") == .prismWave
+              && IslandSkin.migrate("aurora") == .aurora
+              && IslandSkin.migrate("darkGlass") == .darkGlass
+              && IslandSkin.migrate("glassLight") == .glassLight
+              && IslandSkin.migrate("classicBlack") == .classicBlack
+              && IslandSkin.migrate("fluid") == .darkGlass
+              && IslandSkin.migrate("transparent") == .liquidGlass
+              && IslandSkin.migrate("cream") == .glassLight
+              && IslandSkin.migrate("removed") == .darkGlass)
+        check("浅色皮肤用深色文字、动态皮肤启用指针跟踪",
+              IslandPalette.for(.glassLight).light
+              && !IslandPalette.for(.liquidGlass).light
+              && !IslandPalette.for(.prismWave).light
+              && !IslandPalette.for(.aurora).light
+              && !IslandPalette.for(.darkGlass).light
+              && IslandSkin.liquidGlass.tracksPointer
+              && IslandSkin.prismWave.tracksPointer
+              && IslandSkin.aurora.tracksPointer
+              && IslandSkin.darkGlass.tracksPointer
+              && !IslandSkin.classicBlack.tracksPointer
               && IslandPalette.for(.classicBlack).ink == Color.white)
+
+        print("▸ 键盘编辑快捷键与待办舒展尺寸")
+        check("面板编辑快捷键映射（⌘A/⌘C/⌘V/⌘X/⌘Z/⇧⌘Z）",
+              IslandPanel.editAction(for: "a", modifiers: .command) == #selector(NSText.selectAll(_:))
+              && IslandPanel.editAction(for: "c", modifiers: .command) == #selector(NSText.copy(_:))
+              && IslandPanel.editAction(for: "v", modifiers: .command) == #selector(NSTextView.pasteAsPlainText(_:))
+              && IslandPanel.editAction(for: "x", modifiers: .command) == #selector(NSText.cut(_:))
+              && IslandPanel.editAction(for: "z", modifiers: .command) == Selector(("undo:"))
+              && IslandPanel.editAction(for: "z", modifiers: [.command, .shift]) == Selector(("redo:"))
+              && IslandPanel.editAction(for: "v", modifiers: []) == nil)
+        check("待办页展开尺寸已舒展放宽",
+              Layout.openMinWidth(for: .todo) >= 476 && Layout.openContentHeight(for: .todo) >= 216)
+
+        print("▸ 第一批体验迭代（热键 / 日程地点与时长 / 剪贴板筛选）")
+        check("全局呼出热键配置完整（关闭无键码、其余均有键码与修饰键）",
+              IslandHotKey.off.keyCode == nil
+              && IslandHotKey.allCases.dropFirst().allSatisfy { $0.keyCode != nil && $0.carbonModifiers != 0 })
+        do {
+            let start = Date()
+            let validDraft = EventDraft(title: "团队对齐", location: "https://meeting.tencent.com/dm/abc", allDay: false,
+                                        start: start, end: start.addingTimeInterval(1800), calendarID: "cal", alarm: 15)
+            let invalidDraft = EventDraft(title: " ", location: "会议室 A", allDay: false,
+                                          start: start, end: start.addingTimeInterval(1800), calendarID: "cal", alarm: 15)
+            check("日程草稿支持地点/会议链接且校验标题",
+                  validDraft.problem() == nil && validDraft.location.contains("meeting.tencent.com")
+                  && invalidDraft.problem() == "请填写日程名称")
+        }
+        do {
+            let clips = [
+                Clip(id: "1", text: "SwiftUI LiquidGlass 示例", at: "10:00", pinned: true),
+                Clip(id: "2", text: "https://github.com/SW1109/daozai-mac", at: "10:05", pinned: false),
+                Clip(id: "3", text: "SwiftUI Todo 快捷键修复", at: "10:10", pinned: false),
+            ]
+            check("剪贴板多关键词筛选与仅看固定",
+                  ClipList.filtered(clips, query: "", pinnedOnly: false).count == 3
+                  && ClipList.filtered(clips, query: "", pinnedOnly: true).map(\.id) == ["1"]
+                  && ClipList.filtered(clips, query: "swiftui 快捷键", pinnedOnly: false).map(\.id) == ["3"]
+                  && ClipList.filtered(clips, query: "github", pinnedOnly: true).isEmpty)
+        }
+
+        print("▸ 第二批体验迭代（液态玻璃原生透视 / 专注预设 / 邮件检索）")
+        check("液态玻璃禁用外层封面糊光以保持原生透视", IslandSkin.liquidGlass.usesOwnAmbient)
+        do {
+            let focus = FocusTimer()
+            let savedMinutes = focus.focusMinutes
+            focus.applyFocusPreset(45)
+            let applied = focus.focusMinutes == 45 && Int(focus.remaining) == 45 * 60
+            focus.extend(minutes: 5)
+            let extended = Int(focus.remaining) == 50 * 60 && focus.progress <= 1.0
+            focus.applyFocusPreset(savedMinutes)
+            check("专注预设与加时续钟正常（15/25/45/60 + 延后 5 分钟）",
+                  FocusTimer.focusPresets == [15, 25, 45, 60] && applied && extended)
+        }
+        do {
+            let mail = MailItem(accountID: "acc", accountEmail: "a@b.com", uid: 1,
+                                from: "GitHub <noreply@github.com>",
+                                subject: "你的登录验证码",
+                                date: Date(), code: "849201",
+                                summary: "验证码五分钟内有效")
+            check("邮件多关键词筛选支持主题、发件人与验证码",
+                  MailService.matchesQuery(mail, query: "")
+                  && MailService.matchesQuery(mail, query: "github 849201")
+                  && MailService.matchesQuery(mail, query: "登录")
+                  && !MailService.matchesQuery(mail, query: "github 银行"))
+        }
+
+        print("▸ 第三批优化（待机省电 / GPU 采样解析）")
+        do {
+            let synced = LyricsService.State.synced(Lyrics(lines: [LyricsLine(t: 1, text: "line")], synced: true))
+            let plain = LyricsService.State.plain(Lyrics(lines: [LyricsLine(t: 0, text: "plain")], synced: false))
+            check("歌词 0.2s 定时器仅在「播放中且有同步歌词」时启动",
+                  LyricsService.shouldPoll(state: synced, isPlaying: true)
+                  && !LyricsService.shouldPoll(state: synced, isPlaying: false)
+                  && !LyricsService.shouldPoll(state: plain, isPlaying: true)
+                  && !LyricsService.shouldPoll(state: .idle, isPlaying: true))
+        }
+        do {
+            let gpuDict: [String: Any] = [
+                "Device Utilization %": 42,
+                "Renderer Utilization %": 38,
+                "Tiler Utilization %": 21,
+                "In use system memory": 1_073_741_824,
+                "Alloc system memory": 2_147_483_648,
+            ]
+            let parsed = SystemSampler.parseGPUStats(gpuDict)
+            check("GPU IOKit 字典解析（利用率、渲染器、分块器与显存）",
+                  parsed != nil
+                  && abs((parsed?.utilization ?? 0) - 0.42) < 0.001
+                  && abs((parsed?.rendererUtilization ?? 0) - 0.38) < 0.001
+                  && abs((parsed?.tilerUtilization ?? 0) - 0.21) < 0.001
+                  && parsed?.memoryUsed == 1_073_741_824
+                  && parsed?.memoryAlloc == 2_147_483_648
+                  && SystemSampler.parseGPUStats([:]) == nil)
+        }
 
         print("▸ 音乐体验与歌词双控")
         do {

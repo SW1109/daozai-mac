@@ -34,6 +34,51 @@ final class IslandPanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         frameRect
     }
+
+    /// 映射标准编辑快捷键（⌘A / ⌘C / ⌘V / ⌘X / ⌘Z / ⇧⌘Z），
+    /// 让非激活悬浮面板中的输入框也能完整执行复制、纯文本粘贴、剪切、全选与撤销重做。
+    static func editAction(for characters: String, modifiers: NSEvent.ModifierFlags) -> Selector? {
+        let flags = modifiers.intersection([.command, .option, .control, .shift])
+        let key = characters.lowercased()
+        if flags == .command {
+            switch key {
+            case "a": return #selector(NSText.selectAll(_:))
+            case "c": return #selector(NSText.copy(_:))
+            case "v": return #selector(NSTextView.pasteAsPlainText(_:))
+            case "x": return #selector(NSText.cut(_:))
+            case "z": return Selector(("undo:"))
+            default: return nil
+            }
+        }
+        if flags == [.command, .shift], key == "z" {
+            return Selector(("redo:"))
+        }
+        return nil
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.type == .keyDown,
+              let responder = firstResponder,
+              responder is NSText,
+              let action = Self.editAction(for: event.charactersIgnoringModifiers ?? "", modifiers: event.modifierFlags) else {
+            return super.performKeyEquivalent(with: event)
+        }
+        if action == Selector(("undo:")) {
+            (responder as? NSTextView)?.undoManager?.undo()
+            return true
+        }
+        if action == Selector(("redo:")) {
+            (responder as? NSTextView)?.undoManager?.redo()
+            return true
+        }
+        if action == #selector(NSTextView.pasteAsPlainText(_:)) {
+            if NSApp.sendAction(#selector(NSTextView.pasteAsPlainText(_:)), to: responder, from: self) {
+                return true
+            }
+            return NSApp.sendAction(#selector(NSText.paste(_:)), to: responder, from: self)
+        }
+        return NSApp.sendAction(action, to: responder, from: self)
+    }
 }
 
 /// 面板不是前台窗口时，第一下点击也直接交给按钮，而不是先用来激活窗口。

@@ -85,6 +85,7 @@ enum MonthGrid {
 struct EventDraft: Equatable {
     var id: String?
     var title: String
+    var location: String = ""
     var allDay: Bool
     var start: Date
     var end: Date
@@ -364,6 +365,8 @@ final class CalendarService: ObservableObject {
         }
         let c = MonthGrid.calendar
         event.title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedLocation = draft.location.trimmingCharacters(in: .whitespacesAndNewlines)
+        event.location = trimmedLocation.isEmpty ? nil : trimmedLocation
         event.calendar = calendar
         event.isAllDay = draft.allDay
         if draft.allDay {

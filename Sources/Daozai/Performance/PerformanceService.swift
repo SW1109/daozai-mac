@@ -1,9 +1,9 @@
 import AppKit
 import Combine
 
-/// 性能页的分页：总览，以及四类硬件各自的详情（对应岛仔 performance.rs 的 View，Mac 上没有可读的显卡占用，不做显卡页）。
+/// 性能页的分页：总览，以及五类硬件各自的详情（CPU、GPU、内存、磁盘、网络）。
 enum PerformanceView: String, CaseIterable, Identifiable {
-    case overview, cpu, memory, disk, network
+    case overview, cpu, gpu, memory, disk, network
 
     var id: String { rawValue }
 
@@ -11,6 +11,7 @@ enum PerformanceView: String, CaseIterable, Identifiable {
         switch self {
         case .overview: return "总览"
         case .cpu: return "CPU"
+        case .gpu: return "GPU"
         case .memory: return "内存"
         case .disk: return "磁盘"
         case .network: return "网络"

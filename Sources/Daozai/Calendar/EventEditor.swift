@@ -7,6 +7,7 @@ final class EventEditor: ObservableObject {
     @Published private(set) var isEditing = false
     @Published private(set) var editingID: String?
     @Published var title = ""
+    @Published var location = ""
     @Published var allDay = false
     @Published var start = Date() {
         didSet {
@@ -54,6 +55,7 @@ final class EventEditor: ObservableObject {
         }
         editingID = nil
         title = ""
+        location = ""
         allDay = false
         end = begin.addingTimeInterval(3600)
         start = begin
@@ -69,6 +71,7 @@ final class EventEditor: ObservableObject {
     func begin(_ event: AgendaEvent) {
         editingID = event.eventID
         title = event.title == "（无标题）" ? "" : event.title
+        location = event.location
         allDay = event.isAllDay
         end = event.end
         start = event.start
@@ -82,8 +85,21 @@ final class EventEditor: ObservableObject {
     }
 
     var draft: EventDraft {
-        EventDraft(id: editingID, title: title, allDay: allDay, start: start, end: end,
+        EventDraft(id: editingID, title: title, location: location, allDay: allDay, start: start, end: end,
                    calendarID: calendarID, alarm: alarm < 0 ? nil : alarm)
+    }
+
+    /// 快捷设置持续时长（自动取消全天勾选，并按当前开始时间延后结束时间）。
+    func setDuration(minutes: Int) {
+        allDay = false
+        end = start.addingTimeInterval(TimeInterval(minutes * 60))
+    }
+
+    /// 当前持续分钟数（非全天且有效时返回，供快捷时长按钮高亮）。
+    var durationMinutes: Int? {
+        guard !allDay else { return nil }
+        let mins = Int((end.timeIntervalSince(start) / 60).rounded())
+        return mins > 0 ? mins : nil
     }
 
     func commit() {

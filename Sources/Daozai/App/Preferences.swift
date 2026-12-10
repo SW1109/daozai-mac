@@ -22,61 +22,66 @@ enum DisplayMode: String, CaseIterable, Identifiable {
     }
 }
 
-/// 岛体外观皮肤，涵盖岛仔五款内置皮肤及插件集市热门动态材质（rawValue 沿用旧版，已保存的设置不受影响）。
+/// 岛体外观皮肤：6 款零重合精选材质（2×3 网格展示；旧版已移除皮肤自动平滑迁移，不丢失配置）。
 enum IslandSkin: String, CaseIterable, Identifiable {
-    case classicBlack
-    case cream
-    case glassLight
-    case darkGlass
-    case fluid
     case liquidGlass
     case prismWave
-    case transparent
+    case aurora
+    case darkGlass
+    case glassLight
+    case classicBlack
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .classicBlack: return "经典"
-        case .cream: return "奶油"
-        case .glassLight: return "毛玻璃·浅"
-        case .darkGlass: return "毛玻璃·深"
-        case .fluid: return "悬浮云"
         case .liquidGlass: return "液态玻璃"
         case .prismWave: return "虹彩光浪"
-        case .transparent: return "透明标"
+        case .aurora: return "极光夜幕"
+        case .darkGlass: return "深空柔雾"
+        case .glassLight: return "冰霜浅玻"
+        case .classicBlack: return "经典纯黑"
         }
     }
 
     var detail: String {
         switch self {
-        case .classicBlack: return "纯黑岛体，和刘海融为一体"
-        case .cream: return "暖白底色配深棕文字，柔和明亮"
-        case .glassLight: return "浅色磨砂玻璃，透出桌面颜色，文字为深色"
-        case .darkGlass: return "刘海一带保持纯黑，下方透出桌面"
-        case .fluid: return "半透明灰底随封面换色，光晕跟随鼠标。作者：啵（@hanhb123）"
-        case .liquidGlass: return "水滴光学玻璃与晶边折射，高光随指针流动并带弹性形变。参考：轻九九九（@cayww）"
-        case .prismWave: return "收起静谧深黑，展开顶黑渐透叠加鸿蒙流光波浪与色散晶边。参考：iceGC（@mixicecream）"
-        case .transparent: return "收起时背景透明仅留图标文字，展开后恢复清晰深色玻璃底。参考：此间客"
+        case .liquidGlass: return "苹果原生水滴透视光学材质，清澈无界、随指针轻柔折射"
+        case .prismWave: return "收起静谧深黑，展开黑曜石渐透叠加五色流光波浪与指针点光"
+        case .aurora: return "深邃极夜墨蓝玻璃，低饱和翡翠与星蓝极光丝带随指针缓动呼吸"
+        case .darkGlass: return "顶黑无缝贴合刘海，下方柔雾磨砂融合封面淡彩与轻柔光标光晕"
+        case .glassLight: return "通透浅色冰霜磨砂玻璃，透出桌面色彩配深墨高对比文字"
+        case .classicBlack: return "纯黑极简岛体，与物理刘海彻底融为一体"
         }
     }
 
     /// 浅色底：有刘海的屏幕上，刘海本身仍是黑色的，会显示成岛中间的一块黑。
-    var isLight: Bool { self == .cream || self == .glassLight }
+    var isLight: Bool { self == .glassLight }
 
     /// 需要跟随指针局部坐标驱动动态光影的皮肤。
-    var tracksPointer: Bool { self == .fluid || self == .liquidGlass || self == .prismWave }
+    var tracksPointer: Bool {
+        self == .liquidGlass || self == .prismWave || self == .aurora || self == .darkGlass
+    }
 
-    /// 自身内置封面/流光氛围融合，不依赖外层默认封面光斑。
-    var usesOwnAmbient: Bool { self == .fluid || self == .prismWave }
+    /// 自身内置封面/流光氛围融合，不依赖外层默认封面光斑（液态玻璃直接透视不叠糊光）。
+    var usesOwnAmbient: Bool {
+        self == .liquidGlass || self == .prismWave || self == .aurora || self == .darkGlass
+    }
 
     /// 音乐进度条启用追光尾迹。
-    var usesProgressGlow: Bool { self == .fluid || self == .liquidGlass || self == .prismWave }
+    var usesProgressGlow: Bool {
+        self == .liquidGlass || self == .prismWave || self == .aurora || self == .darkGlass
+    }
 
-    /// 旧版本保存过的其他皮肤一律归到毛玻璃。
+    /// 旧版本保存过的皮肤平滑迁移到对应新皮肤。
     static func migrate(_ raw: String?) -> IslandSkin {
         guard let raw else { return .darkGlass }
-        return IslandSkin(rawValue: raw) ?? .darkGlass
+        switch raw {
+        case "fluid": return .darkGlass
+        case "transparent": return .liquidGlass
+        case "cream": return .glassLight
+        default: return IslandSkin(rawValue: raw) ?? .darkGlass
+        }
     }
 }
 
@@ -354,6 +359,10 @@ final class Preferences: ObservableObject {
     @Published var hideFromCapture: Bool {
         didSet { defaults.set(hideFromCapture, forKey: Keys.hideFromCapture) }
     }
+    /// 全局呼出/收起小岛热键。
+    @Published var toggleHotKey: IslandHotKey {
+        didSet { defaults.set(toggleHotKey.rawValue, forKey: Keys.toggleHotKey) }
+    }
     @Published var collapsedLyricsPlacement: CollapsedLyricsPlacement {
         didSet {
             defaults.set(collapsedLyricsPlacement.rawValue, forKey: Keys.collapsedLyricsPlacement)
@@ -484,6 +493,7 @@ final class Preferences: ObservableObject {
         static let hoverDelay = "hoverDelay"
         static let leaveDelay = "leaveDelay"
         static let hideFromCapture = "hideFromCapture"
+        static let toggleHotKey = "toggleHotKey"
         static let showCollapsedLyrics = "showCollapsedLyrics"
         static let collapsedLyricsPlacement = "collapsedLyricsPlacement"
         static let lastCollapsedLyricsPlacement = "lastCollapsedLyricsPlacement"
@@ -561,6 +571,7 @@ final class Preferences: ObservableObject {
         hoverDelay = defaults.object(forKey: Keys.hoverDelay) as? Double ?? 0.2
         leaveDelay = defaults.object(forKey: Keys.leaveDelay) as? Double ?? Layout.leaveDelay
         hideFromCapture = defaults.object(forKey: Keys.hideFromCapture) as? Bool ?? false
+        toggleHotKey = IslandHotKey(rawValue: defaults.string(forKey: Keys.toggleHotKey) ?? "") ?? .optionSpace
         let initialPlacement: CollapsedLyricsPlacement
         if let savedPlacement = defaults.string(forKey: Keys.collapsedLyricsPlacement).flatMap(CollapsedLyricsPlacement.init(rawValue:)) {
             initialPlacement = savedPlacement
