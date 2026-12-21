@@ -15,10 +15,16 @@ struct MusicPage: View {
             HStack(spacing: 14) {
                 VStack(alignment: .leading, spacing: showLyrics ? 8 : 10) {
                     HStack(spacing: showLyrics ? 10 : 12) {
-                        ArtworkView(image: player.artwork, size: showLyrics ? 56 : 64, corner: showLyrics ? 12 : 14)
-                            .id(track.trackKey)
-                            .transition(.opacity.combined(with: .scale(scale: 0.85)))
-                            .shadow(color: (player.ambientColor ?? .black).opacity(0.45), radius: 8, y: 3)
+                        Button {
+                            player.openApp(bundleID: track.player.bundleID)
+                        } label: {
+                            ArtworkView(image: player.artwork, size: showLyrics ? 56 : 64, corner: showLyrics ? 12 : 14)
+                                .id(track.trackKey)
+                                .transition(.opacity.combined(with: .scale(scale: 0.85)))
+                                .shadow(color: (player.ambientColor ?? .black).opacity(0.45), radius: 8, y: 3)
+                        }
+                        .buttonStyle(.plain)
+                        .help("切回 \(track.player.name)")
                         VStack(alignment: .leading, spacing: showLyrics ? 2 : 3) {
                             Text(track.displayTitle)
                                 .font(.system(size: showLyrics ? 13.5 : 15, weight: .semibold))
@@ -28,11 +34,36 @@ struct MusicPage: View {
                                 .foregroundStyle(Color.ink.opacity(0.6))
                                 .lineLimit(1)
                             HStack(spacing: 6) {
-                                Text(track.player.name)
-                                    .font(.system(size: 9.5, weight: .medium))
-                                    .foregroundStyle(Color.ink.opacity(0.42))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.85)
+                                Button {
+                                    player.openApp(bundleID: track.player.bundleID)
+                                } label: {
+                                    Text(track.player.name)
+                                        .font(.system(size: 9.5, weight: .medium))
+                                        .foregroundStyle(Color.ink.opacity(0.55))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.85)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1.5)
+                                        .background(Capsule().fill(Color.ink.opacity(0.08)))
+                                        .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .help("点按打开 \(track.player.name)，右键切换打开其他音乐软件")
+                                .contextMenu {
+                                    Button("打开「\(track.player.name)」") {
+                                        player.openApp(bundleID: track.player.bundleID)
+                                    }
+                                    if !player.installedMusicApps.isEmpty {
+                                        Divider()
+                                        ForEach(player.installedMusicApps) { app in
+                                            Button {
+                                                player.openApp(bundleID: app.bundleID)
+                                            } label: {
+                                                Text("打开 \(app.name)")
+                                            }
+                                        }
+                                    }
+                                }
                                 Spacer(minLength: 2)
                                 lyricsToggles
                             }
@@ -221,12 +252,62 @@ struct EmptyMusicView: View {
                     .font(.system(size: 11))
                     .foregroundStyle(Color.ink.opacity(0.5))
             }
-            Button("打开「音乐」") { player.openDefaultPlayer() }
-                .buttonStyle(.plain)
-                .font(.system(size: 11, weight: .semibold))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 4)
-                .background(Capsule().fill(Color.ink.opacity(0.14)))
+            if player.installedMusicApps.isEmpty {
+                Button("打开「音乐」") { player.openDefaultPlayer() }
+                    .buttonStyle(.plain)
+                    .font(.system(size: 11, weight: .semibold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(Color.ink.opacity(0.14)))
+            } else {
+                let shown = Array(player.installedMusicApps.prefix(4))
+                let extras = Array(player.installedMusicApps.dropFirst(4))
+                HStack(spacing: 6) {
+                    ForEach(shown) { app in
+                        Button {
+                            player.openApp(bundleID: app.bundleID)
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path))
+                                    .resizable()
+                                    .interpolation(.high)
+                                    .frame(width: 14, height: 14)
+                                Text(app.name)
+                                    .lineLimit(1)
+                            }
+                            .font(.system(size: 11, weight: .medium))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(Color.ink.opacity(0.13)))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressScaleStyle())
+                        .help("打开 \(app.name)")
+                    }
+                    if !extras.isEmpty {
+                        Menu {
+                            ForEach(extras) { app in
+                                Button("打开 \(app.name)") {
+                                    player.openApp(bundleID: app.bundleID)
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 2) {
+                                Text("更多")
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 8.5, weight: .bold))
+                            }
+                            .font(.system(size: 11, weight: .medium))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(Capsule().fill(Color.ink.opacity(0.1)))
+                        }
+                        .menuStyle(.borderlessButton)
+                        .fixedSize()
+                    }
+                }
+                .padding(.top, 2)
+            }
         }
     }
 }

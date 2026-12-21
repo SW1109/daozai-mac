@@ -5,15 +5,17 @@ import SwiftUI
 /// OPEN_W = (k 330, ζ 0.70)、CLOSE = (k 620, ζ 1.0)；SwiftUI 的 response = 2π / √k。
 enum Layout {
     /// 透明画布（窗口）大小。放宽画布以容纳左向单翼延展和 140% 缩放下的舒展展开面板。
-    static let canvas = CGSize(width: 780, height: 360)
+    static let canvas = CGSize(width: 780, height: 420)
 
     static let openMinWidth: CGFloat = 440
 
-    /// 按页面内容宽度需求返回展开最小宽度，让日程月历与待办全宽编辑等页面更从容。
+    /// 按页面内容宽度需求返回展开最小宽度，让日程月历、待办全宽编辑与时光岛等页面更从容。
     static func openMinWidth(for page: IslandPage) -> CGFloat {
         switch page {
         case .agenda: return 484
         case .todo: return 476
+        case .timeline: return 496
+        case .shelf: return 468
         default: return openMinWidth
         }
     }
@@ -21,22 +23,21 @@ enum Layout {
     static let avoidanceHandle = CGSize(width: 72, height: 16)
     /// 展开后刘海两侧至少各留 130pt 放日期、电量。
     static let openSideRoom: CGFloat = 260
-    /// 展开后刘海下方的高度（页面内容 + 页面切换条 + 底边距），按页面内容多少分别设定。
+    /// 展开后刘海下方的高度（顶部安全间距 + 页面内容 + 页面切换条 + 底边距），按页面内容多少分别设定，确保不撞刘海不裁切。
     static func openContentHeight(for page: IslandPage, scale: CGFloat = 1.0) -> CGFloat {
         let base: CGFloat
         switch page {
-        case .today: base = 150
-        case .music, .messages, .devices: base = 172
-        case .quota: base = 196
-        case .performance: base = 214
-        case .codes: base = 182
-        case .agenda: base = 226
-        case .weather: base = 200
-        case .focus: base = 150
-        case .health: base = 172
-        case .todo: base = 216
-        case .shelf: base = 176
-        case .mail: base = 182
+        case .today: base = 174
+        case .music, .messages, .devices, .health: base = 188
+        case .quota: base = 206
+        case .performance: base = 224
+        case .codes, .mail: base = 192
+        case .agenda: base = 252
+        case .weather: base = 210
+        case .focus: base = 186
+        case .todo: base = 236
+        case .shelf: base = 214
+        case .timeline: base = 226
         }
         return (base * scale).rounded()
     }

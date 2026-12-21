@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// 岛仔的脸：两只胶囊眼睛，按状态换眼形、上下浮动、眨眼；听歌时张嘴唱、拿麦克风或冒音符，
@@ -14,12 +15,14 @@ struct PetView: View {
         let face = PetFace.shared
         let reduced = Motion.reduced
         TimelineView(.animation(minimumInterval: 1.0 / 30, paused: reduced)) { context in
+            let cursorGaze = reduced ? .zero : PetFace.sampleCursorGaze(now: context.date)
             let frame = PetFace.Frame(
                 now: context.date,
                 state: pet.state,
                 since: pet.since,
                 musicAge: pet.currentMusicAge(context.date),
                 reduced: reduced,
+                cursorGaze: cursorGaze,
                 expressions: pet.expressions,
                 palette: IslandPalette.current
             )
@@ -63,9 +66,21 @@ final class PetFace: @unchecked Sendable {
         var since: Date
         var musicAge: Double
         var reduced: Bool
+        /// 鼠标相对岛体中心（主屏顶部居中近似位置）的平滑视线偏移。
+        var cursorGaze: CGPoint = .zero
         /// 当前播放到的表情序列图（和矢量表情互斥）。
         var expressions: PetExpressionPlayer
         var palette: IslandPalette
+    }
+
+    static func sampleCursorGaze(now: Date) -> CGPoint {
+        guard let screen = NSScreen.screens.first else { return .zero }
+        let mouse = NSEvent.mouseLocation
+        let anchorX = screen.frame.midX
+        let anchorY = screen.frame.maxY - 22
+        let nx = max(-1, min(1, (mouse.x - anchorX) / 480))
+        let ny = max(-1, min(1, (anchorY - mouse.y) / 380))
+        return CGPoint(x: nx * 2.2, y: ny * 1.1)
     }
 
     private var eyes = [PetEye.open(4.4), PetEye.open(4.4)]
@@ -184,7 +199,11 @@ final class PetFace: @unchecked Sendable {
         }
         previousState = state
         frame.expressions.step(state: state, dt: dt, visible: true, reduced: frame.reduced)
-        let goal = Self.goal(state: state, age: age, musicAge: musicAge, t: t)
+        var goal = Self.goal(state: state, age: age, musicAge: musicAge, t: t)
+        if !frame.reduced, state == .awake || state == .curious {
+            goal.look[0] += Double(frame.cursorGaze.x)
+            goal.look[1] += Double(frame.cursorGaze.y)
+        }
         // 听歌时眼形慢慢过渡，不跟着节拍乱跳。
         let eyeDt = state == .music ? dt * 0.2 : dt
         if frame.reduced {
@@ -224,6 +243,11 @@ final class PetFace: @unchecked Sendable {
 
         switch state {
         case .dozing, .sleeping:
+            let hour = Calendar.current.component(.hour, from: now)
+            let isNight = hour >= 22 || hour < 6
+            if state == .sleeping || (state == .dozing && isNight) {
+                drawBlanket(&canvas, cx: cx, bob: bob, t: t)
+            }
             let lift = (sin(t * 1.4) + 1) * 0.7
             let violet = Color(red: 170 / 255, green: 160 / 255, blue: 1)
             canvas.draw(Text("z").font(.system(size: 7, weight: .bold)).foregroundColor(violet), at: CGPoint(x: cx + 16, y: 11 - lift))
@@ -257,6 +281,13 @@ final class PetFace: @unchecked Sendable {
     private func drawMusic(_ canvas: inout GraphicsContext, cx: Double, pose: MusicPose, age: Double) {
         let y = bob + gaze[1]
         let pulse = sin(age * 2) * 0.5 + 0.5
+        // 头戴式耳机：随节奏轻轻起伏
+        var headband = Path()
+        headband.move(to: CGPoint(x: cx - 12.2, y: 13.8 + y))
+        headband.addQuadCurve(to: CGPoint(x: cx + 12.2, y: 13.8 + y), control: CGPoint(x: cx, y: 1.8 + y))
+        canvas.stroke(headband, with: .color(Color.ink.opacity(0.68)), style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+        canvas.fill(Path(roundedRect: CGRect(x: cx - 14.3, y: 11.4 + y, width: 3.6, height: 6.4), cornerRadius: 1.7), with: .color(Color.ink.opacity(0.88)))
+        canvas.fill(Path(roundedRect: CGRect(x: cx + 10.7, y: 11.4 + y, width: 3.6, height: 6.4), cornerRadius: 1.7), with: .color(Color.ink.opacity(0.88)))
         func mouth(_ rx: Double, _ ry: Double) {
             let rect = CGRect(x: cx - 0.8 - rx, y: 20.7 + y - ry, width: rx * 2, height: ry * 2)
             canvas.stroke(Path(ellipseIn: rect), with: .color(Color.ink), lineWidth: 0.9)
@@ -288,6 +319,25 @@ final class PetFace: @unchecked Sendable {
             canvas.stroke(stem, with: .color(Color.ink), style: StrokeStyle(lineWidth: 1.1, lineCap: .round))
             canvas.fill(Path(ellipseIn: CGRect(x: cx + 13.3, y: noteY + 1.5, width: 3, height: 3)), with: .color(Color.ink))
         }
+    }
+
+    /// 睡觉或夜间打盹时盖上柔和的小被子，随呼吸轻微起伏。
+    private func drawBlanket(_ canvas: inout GraphicsContext, cx: Double, bob: Double, t: Double) {
+        let breathe = sin(t * 1.2) * 0.55
+        let topY = 20.6 + bob * 0.45 + breathe
+        var quilt = Path()
+        quilt.move(to: CGPoint(x: cx - 14.5, y: 27.6))
+        quilt.addLine(to: CGPoint(x: cx - 14.5, y: topY + 1.2))
+        quilt.addQuadCurve(to: CGPoint(x: cx, y: topY - 0.6), control: CGPoint(x: cx - 7, y: topY - 1.2))
+        quilt.addQuadCurve(to: CGPoint(x: cx + 14.5, y: topY + 1.2), control: CGPoint(x: cx + 7, y: topY - 1.2))
+        quilt.addLine(to: CGPoint(x: cx + 14.5, y: 27.6))
+        quilt.closeSubpath()
+        canvas.fill(quilt, with: .color(Color(red: 145 / 255, green: 162 / 255, blue: 225 / 255).opacity(0.32)))
+        var trim = Path()
+        trim.move(to: CGPoint(x: cx - 13.8, y: topY + 1.2))
+        trim.addQuadCurve(to: CGPoint(x: cx, y: topY - 0.6), control: CGPoint(x: cx - 7, y: topY - 1.2))
+        trim.addQuadCurve(to: CGPoint(x: cx + 13.8, y: topY + 1.2), control: CGPoint(x: cx + 7, y: topY - 1.2))
+        canvas.stroke(trim, with: .color(Color.white.opacity(0.45)), style: StrokeStyle(lineWidth: 1.0, lineCap: .round))
     }
 
     /// 麦克风：麦头在嘴边，麦柄朝外，跟着轻轻摆动。

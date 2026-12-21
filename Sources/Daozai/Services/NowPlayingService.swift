@@ -167,6 +167,12 @@ final class NowPlayingService: ObservableObject {
     @Published private(set) var adapterStatus: MediaRemoteAdapter.Status = .starting
     /// 用户正在拖动进度条时的临时预览位置（秒）；松手后清空并执行真正跳转。
     @Published private(set) var scrubbingSeconds: Double?
+    /// 本机探测到的常用音乐软件列表。
+    @Published private(set) var installedMusicApps: [MusicAppItem] = []
+
+    static let lastPlayerDefaultsKey = "lastMusicPlayerBundleID"
+    /// 最近一次播放成功的音乐软件 bundleID（忽略浏览器）。
+    private(set) var lastPlayerBundleID: String = UserDefaults.standard.string(forKey: NowPlayingService.lastPlayerDefaultsKey) ?? ""
 
     private let adapter = MediaRemoteAdapter()
     private var progressGuard = PlaybackProgressGuard()
@@ -208,6 +214,7 @@ final class NowPlayingService: ObservableObject {
 
     func start() {
         startedAt = Date()
+        refreshInstalledMusicApps()
 
         adapter.onStatus = { [weak self] status in
             MainActor.assumeIsolated { self?.adapterStatusChanged(status) }
@@ -325,6 +332,12 @@ final class NowPlayingService: ObservableObject {
                 scrubbingTrackKey = nil
             }
             current = chosen
+        }
+        if let bundleID = chosen?.player.bundleID,
+           Self.knownMusicBundleIDs.contains(bundleID),
+           lastPlayerBundleID != bundleID {
+            lastPlayerBundleID = bundleID
+            UserDefaults.standard.set(bundleID, forKey: Self.lastPlayerDefaultsKey)
         }
         var image: NSImage?
         switch chosen?.origin {
@@ -506,9 +519,70 @@ final class NowPlayingService: ObservableObject {
         recompute()
     }
 
-    func openDefaultPlayer() {
-        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: MediaSource.appleMusic.bundleID) else { return }
+    /// 常用 macOS 音乐软件探测清单（按国内常见优先级排序）。
+    static let musicAppCatalog: [(bundleID: String, name: String)] = [
+        ("com.netease.163music", "网易云音乐"),
+        ("com.tencent.QQMusicMac", "QQ音乐"),
+        ("com.luna.music", "汽水音乐"),
+        ("com.bytedance.music", "汽水音乐"),
+        ("com.kugou.mac.kugou", "酷狗音乐"),
+        ("cn.kuwo.KuwoMusic", "酷我音乐"),
+        ("com.spotify.client", "Spotify"),
+        ("com.qier222.yesplaymusic", "YesPlayMusic"),
+        ("cn.toside.music.desktop", "落雪音乐"),
+        ("com.listen1.listen1", "Listen 1"),
+        (MediaSource.appleMusic.bundleID, "音乐"),
+    ]
+
+    static let knownMusicBundleIDs: Set<String> = Set(musicAppCatalog.map(\.bundleID))
+
+    func refreshInstalledMusicApps() {
+        var seen = Set<String>()
+        var found: [MusicAppItem] = []
+        for entry in Self.musicAppCatalog {
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: entry.bundleID) else { continue }
+            guard seen.insert(entry.bundleID).inserted else { continue }
+            let resolvedName = AppNames.name(for: entry.bundleID)
+            found.append(MusicAppItem(bundleID: entry.bundleID, name: resolvedName, url: url))
+        }
+        if found != installedMusicApps {
+            installedMusicApps = found
+        }
+    }
+
+    /// 供纯逻辑单测与实际打开复用：按「用户指定 → 上次播放 → 首个非 Apple Music → Apple Music」挑选默认播放器。
+    static func resolveDefaultPlayerBundleID(
+        installed: [String],
+        preferredBundleID: String,
+        lastPlayedBundleID: String
+    ) -> String {
+        let set = Set(installed)
+        if !preferredBundleID.isEmpty, set.contains(preferredBundleID) { return preferredBundleID }
+        if !lastPlayedBundleID.isEmpty, set.contains(lastPlayedBundleID) { return lastPlayedBundleID }
+        if let thirdParty = installed.first(where: { $0 != MediaSource.appleMusic.bundleID }) {
+            return thirdParty
+        }
+        if set.contains(MediaSource.appleMusic.bundleID) { return MediaSource.appleMusic.bundleID }
+        return installed.first ?? MediaSource.appleMusic.bundleID
+    }
+
+    func openApp(bundleID: String) {
+        guard !bundleID.isEmpty,
+              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
         NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    func openDefaultPlayer(preferredBundleID: String = "") {
+        if installedMusicApps.isEmpty { refreshInstalledMusicApps() }
+        let preferred = preferredBundleID.isEmpty
+            ? (UserDefaults.standard.string(forKey: "preferredMusicApp") ?? "")
+            : preferredBundleID
+        let target = Self.resolveDefaultPlayerBundleID(
+            installed: installedMusicApps.map(\.bundleID),
+            preferredBundleID: preferred,
+            lastPlayedBundleID: lastPlayerBundleID
+        )
+        openApp(bundleID: target)
     }
 
     private func runLegacyCommand(_ script: String, source: MediaSource) {
@@ -707,6 +781,13 @@ final class NowPlayingService: ObservableObject {
     }
 }
 
+struct MusicAppItem: Identifiable, Equatable {
+    let bundleID: String
+    let name: String
+    let url: URL
+    var id: String { bundleID }
+}
+
 /// 应用显示名与图标（按系统语言，例如「网易云音乐」）。
 @MainActor
 enum AppNames {
@@ -718,7 +799,13 @@ enum AppNames {
         "com.spotify.client": "Spotify",
         "com.netease.163music": "网易云音乐",
         "com.tencent.QQMusicMac": "QQ音乐",
+        "com.luna.music": "汽水音乐",
+        "com.bytedance.music": "汽水音乐",
         "com.kugou.mac.kugou": "酷狗音乐",
+        "cn.kuwo.KuwoMusic": "酷我音乐",
+        "com.qier222.yesplaymusic": "YesPlayMusic",
+        "cn.toside.music.desktop": "落雪音乐",
+        "com.listen1.listen1": "Listen 1",
         "com.apple.Safari": "Safari",
         "com.google.Chrome": "Chrome",
     ]

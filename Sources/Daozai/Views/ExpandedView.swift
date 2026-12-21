@@ -9,9 +9,12 @@ struct ExpandedView: View {
     let lyrics: LyricsService
     let metrics: IslandMetrics
 
-    /// 页面内容可用的高度：岛体高度减去刘海带和切换条。
+    /// 有物理刘海时额外留出顶部安全间隙，彻底杜绝月历日期、专注大字等首行内容被黑刘海遮挡。
+    private var topSafeGap: CGFloat { model.geometry.hasNotch ? 8 : 4 }
+
+    /// 页面内容可用的高度：岛体高度减去刘海带、顶部安全间隙和底部切换条。
     private var contentHeight: CGFloat {
-        max(0, metrics.bodySize.height - metrics.band - Layout.pageBarHeight - Layout.pageBarBottom)
+        max(0, metrics.bodySize.height - metrics.band - topSafeGap - Layout.pageBarHeight - Layout.pageBarBottom)
     }
 
     private var pageTransition: AnyTransition {
@@ -28,7 +31,7 @@ struct ExpandedView: View {
             HeaderBar(
                 clock: clock,
                 battery: battery,
-                notchWidth: metrics.notchWidth,
+                notchWidth: metrics.notchWidth + (model.geometry.hasNotch ? 12 : 0),
                 pinned: model.isPinnedOpen,
                 onTogglePin: { model.togglePinnedOpen() },
                 onSettings: { IslandMenu.openSettings(for: model.page) },
@@ -39,7 +42,8 @@ struct ExpandedView: View {
             .offset(y: model.revealed ? 0 : -4)
             .animation(Motion.stagger(0), value: model.revealed)
 
-            ZStack {
+            ZStack(alignment: .top) {
+                ZStack {
                 Group {
                 switch model.page {
                 case .music:
@@ -68,6 +72,19 @@ struct ExpandedView: View {
                     MailPage(mail: model.mail, codes: model.codes, clock: clock)
                 case .shelf:
                     ShelfPage(shelf: model.shelf, clipboard: model.clipboard, model: model)
+                case .timeline:
+                    TimelinePage(
+                        state: model.timeline,
+                        weather: model.weather,
+                        calendar: model.calendar,
+                        todos: model.todos,
+                        clock: clock,
+                        onSelectPage: { target in
+                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                                model.openPage(target)
+                            }
+                        }
+                    )
                 case .today:
                     TodayPage(
                         clock: clock,
@@ -88,10 +105,32 @@ struct ExpandedView: View {
                 // 切页：新页面从切换方向滑入，旧页面淡出。
                 .id(model.page)
                 .transition(pageTransition)
+                }
+
+                if let banner = model.expandedHealthBanner {
+                    ExpandedHealthBanner(
+                        kind: banner,
+                        serving: model.health.serving,
+                        sitMinutes: model.health.sitMinutes,
+                        onAction: {
+                            switch banner {
+                            case .water: model.health.drink()
+                            case .sit: model.health.stoodUp()
+                            }
+                            model.dismissHealthBanner()
+                        },
+                        onDismiss: { model.dismissHealthBanner() }
+                    )
+                    .padding(.top, 4)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .zIndex(10)
+                }
             }
-            // 固定高度并裁剪：内容再多也不会把切换条挤出岛外。
+            .animation(.spring(response: 0.32, dampingFraction: 0.82), value: model.expandedHealthBanner)
+            // 固定高度并裁剪：内容再多也不会把切换条挤出岛外；顶部留出安全间隙避开黑刘海。
             .frame(maxWidth: .infinity)
             .frame(height: contentHeight)
+            .padding(.top, topSafeGap)
             .clipped()
             .opacity(model.revealed ? 1 : 0)
             .scaleEffect(model.revealed ? 1 : 0.97, anchor: .top)
@@ -223,5 +262,62 @@ struct PressScaleStyle: ButtonStyle {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.9 : 1)
             .animation(.spring(response: 0.22, dampingFraction: 0.6), value: configuration.isPressed)
+    }
+}
+
+/// 展开面板内弹出的紧凑健康提醒横幅（避免浏览其他页面时错过喝水或久坐提醒）。
+struct ExpandedHealthBanner: View {
+    let kind: HealthService.Kind
+    let serving: Int
+    let sitMinutes: Int
+    let onAction: () -> Void
+    let onDismiss: () -> Void
+
+    private var isWater: Bool { kind == .water }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: isWater ? "drop.fill" : "figure.walk")
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(isWater ? Color.cyan : Color.green)
+            Text(isWater ? "喝水时间到了（\(serving) ml）" : "已经坐了 \(sitMinutes) 分钟，起来活动一下")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(Color.ink)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Button(isWater ? "记一杯" : "站起来了") {
+                onAction()
+            }
+            .buttonStyle(PressScaleStyle())
+            .font(.system(size: 10.5, weight: .semibold))
+            .foregroundStyle(isWater ? Color.cyan : Color.green)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill((isWater ? Color.cyan : Color.green).opacity(0.18)))
+            .contentShape(Rectangle())
+
+            Button {
+                onDismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9.5, weight: .bold))
+                    .foregroundStyle(Color.ink.opacity(0.55))
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("关闭提醒")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color.black.opacity(0.72))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5)
+                )
+        )
+        .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
     }
 }

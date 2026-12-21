@@ -137,10 +137,28 @@ enum TodoRepeat {
 /// 待办列表：保存在本机，到点在刘海处提醒。
 @MainActor
 final class TodoStore: ObservableObject {
+enum TodoSortMode: String, CaseIterable, Identifiable {
+    case manual
+    case dueTime
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .manual: return "原序"
+        case .dueTime: return "按提醒"
+        }
+    }
+}
+
     @Published private(set) var items: [TodoItem] = []
     /// 到时间在刘海处提醒。
     @Published var remindersEnabled: Bool = UserDefaults.standard.object(forKey: "todoReminders") as? Bool ?? true {
         didSet { UserDefaults.standard.set(remindersEnabled, forKey: "todoReminders") }
+    }
+    /// 待办排序方式：原序（支持手动上移/下移/置顶）或按提醒时间升序。
+    @Published var sortMode: TodoSortMode = TodoSortMode(rawValue: UserDefaults.standard.string(forKey: "todoSortMode") ?? "") ?? .manual {
+        didSet { UserDefaults.standard.set(sortMode.rawValue, forKey: "todoSortMode") }
     }
 
     var onDue: ((TodoItem) -> Void)?
@@ -228,6 +246,36 @@ final class TodoStore: ObservableObject {
         save()
     }
 
+    func move(_ id: String, offset: Int) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        let target = min(max(index + offset, 0), items.count - 1)
+        guard target != index else { return }
+        let moved = items.remove(at: index)
+        items.insert(moved, at: target)
+        save()
+    }
+
+    func moveToTop(_ id: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }), index > 0 else { return }
+        let moved = items.remove(at: index)
+        items.insert(moved, at: 0)
+        save()
+    }
+
+    func clearReminder(_ id: String) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        items[index].due = nil
+        items[index].reminded = false
+        items[index].remindedOn = nil
+        save()
+    }
+
+    func copyText(_ item: TodoItem) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(item.text, forType: .string)
+    }
+
     func item(_ id: String) -> TodoItem? { items.first { $0.id == id } }
 
     // MARK: - 显示
@@ -238,15 +286,32 @@ final class TodoStore: ObservableObject {
         return (scheduled.filter { $0.done(for: today) }.count, scheduled.count)
     }
 
-    /// 今天未完成在前，其他日子的重复待办其次，已完成沉底；同组内保持原有顺序。
+    /// 今天未完成在前，其他日子的重复待办其次，已完成沉底；按提醒时间模式时有提醒的按时间升序。
     func displayOrder(today: String) -> [TodoItem] {
-        Self.ordered(items, today: today)
+        Self.ordered(items, today: today, sortMode: sortMode)
     }
 
-    static func ordered(_ items: [TodoItem], today: String) -> [TodoItem] {
+    static func ordered(_ items: [TodoItem], today: String, sortMode: TodoSortMode = .manual) -> [TodoItem] {
         items.enumerated().sorted { a, b in
-            let ka = (a.element.done(for: today) ? 1 : 0, a.element.scheduled(on: today) ? 0 : 1, a.offset)
-            let kb = (b.element.done(for: today) ? 1 : 0, b.element.scheduled(on: today) ? 0 : 1, b.offset)
+            let doneA = a.element.done(for: today) ? 1 : 0
+            let doneB = b.element.done(for: today) ? 1 : 0
+            if doneA != doneB { return doneA < doneB }
+            if sortMode == .dueTime {
+                let timeA = a.element.due.flatMap(DayKey.date)
+                let timeB = b.element.due.flatMap(DayKey.date)
+                switch (timeA, timeB) {
+                case let (da?, db?):
+                    if da != db { return da < db }
+                case (_?, nil):
+                    return true
+                case (nil, _?):
+                    return false
+                case (nil, nil):
+                    break
+                }
+            }
+            let ka = (a.element.scheduled(on: today) ? 0 : 1, a.offset)
+            let kb = (b.element.scheduled(on: today) ? 0 : 1, b.offset)
             return ka < kb
         }.map { $0.element }
     }

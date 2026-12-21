@@ -3,7 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 /// 步进器行：标签 + 当前值 + 加减按钮。
-private struct SettingsStepperRow: View {
+struct SettingsStepperRow: View {
     let title: String
     @Binding var value: Int
     let range: ClosedRange<Int>
@@ -105,6 +105,8 @@ struct FocusHealthSettings: View {
                     }
                     .transition(.opacity)
                 }
+                SettingsDivider()
+                SettingToggle("提醒提示音", detail: "岛上弹出喝水或久坐提醒时播放轻柔提示音", isOn: $health.playSound)
                 SettingsHint("喝水和久坐提醒只在这个时段内弹出，起止相同表示全天。离开电脑时不弹，回来后再提醒。")
             }
 

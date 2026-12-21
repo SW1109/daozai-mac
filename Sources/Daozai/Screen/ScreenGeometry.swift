@@ -65,6 +65,8 @@ enum ScreenLocator {
             return screens.first(where: { hasNotch($0) }) ?? screens.first
         case .primary:
             return screens.first
+        case .followMouse:
+            return screen(containing: NSEvent.mouseLocation) ?? NSScreen.main ?? screens.first
         case .specific:
             if preferredID != 0, let matched = screens.first(where: { screenID($0) == preferredID }) {
                 return matched
@@ -85,10 +87,13 @@ enum ScreenLocator {
            let right = screen.auxiliaryTopRightArea {
             let width = right.minX - left.maxX
             if width > 40 {
+                // 刘海带高度取物理安全区与菜单栏高度的较大值（如 16 寸屏安全区 38pt、菜单栏 40pt），避免展开内容贴到或钻进黑刘海。
+                let menuBar = frame.maxY - screen.visibleFrame.maxY
+                let bandHeight = max(screen.safeAreaInsets.top, menuBar >= 20 ? min(menuBar, 44) : screen.safeAreaInsets.top)
                 return IslandGeometry(
                     screenFrame: frame,
                     hasNotch: true,
-                    notchSize: CGSize(width: width.rounded(), height: screen.safeAreaInsets.top),
+                    notchSize: CGSize(width: width.rounded(), height: bandHeight.rounded(.up)),
                     screenName: screen.localizedName
                 )
             }

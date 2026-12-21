@@ -16,6 +16,7 @@ enum IslandPage: String, CaseIterable, Identifiable {
     case devices
     case performance
     case quota
+    case timeline
     case today
 
     var id: String { rawValue }
@@ -35,6 +36,7 @@ enum IslandPage: String, CaseIterable, Identifiable {
         case .devices: return "headphones"
         case .performance: return "gauge.with.dots.needle.33percent"
         case .quota: return "chart.pie.fill"
+        case .timeline: return "sun.horizon.fill"
         case .today: return "clock.fill"
         }
     }
@@ -54,6 +56,7 @@ enum IslandPage: String, CaseIterable, Identifiable {
         case .devices: return "设备"
         case .performance: return "性能"
         case .quota: return "额度"
+        case .timeline: return "时光"
         case .today: return "今日"
         }
     }
@@ -135,9 +138,13 @@ final class IslandModel: ObservableObject {
             let from = pages.firstIndex(of: oldValue) ?? 0
             let to = pages.firstIndex(of: page) ?? 0
             pageDirection = to >= from ? 1 : -1
+            if page == .health { dismissHealthBanner() }
         }
     }
     @Published private(set) var peek: Peek?
+    /// 展开态下收到的喝水/久坐提醒横幅。
+    @Published var expandedHealthBanner: HealthService.Kind?
+    private var healthBannerWork: DispatchWorkItem?
     /// 前台应用正在全屏（不管设置如何，供设置页显示检测结果）。
     @Published private(set) var frontmostFullscreen = false
     /// 因为全屏而隐藏小岛。隐藏时只有带动作的提示（验证码、日程）会出现。
@@ -166,6 +173,8 @@ final class IslandModel: ObservableObject {
     let quota = QuotaService()
     let system = SystemStatusMonitor()
     let todos = TodoStore()
+    let timeline = TimelineState()
+    lazy var mcp = MCPServer(model: self)
     lazy var todoEditor = TodoEditor(store: todos)
     lazy var eventEditor = EventEditor(service: calendar)
     let focus = FocusTimer()
@@ -239,6 +248,15 @@ final class IslandModel: ObservableObject {
             self?.showPeek(Peek(icon: .symbol("drop.fill", .cyan), title: "今日饮水目标达成", subtitle: "做得不错，继续保持", action: .open(.health), duration: 4, key: "health"))
         }
         health.start()
+        mcp.apply(enabled: prefs.mcpEnabled, port: prefs.mcpPort)
+        Publishers.CombineLatest(prefs.$mcpEnabled, prefs.$mcpPort)
+            .dropFirst()
+            .removeDuplicates { $0.0 == $1.0 && $0.1 == $1.1 }
+            .receive(on: RunLoop.main)
+            .sink { [weak self] enabled, port in
+                self?.mcp.apply(enabled: enabled, port: port)
+            }
+            .store(in: &cancellables)
         mail.onArrival = { [weak self] item in self?.mailArrived(item) }
         mail.syncToServer = { [weak self] in self?.prefs.mailSyncOperations ?? false }
         mail.codeHideSeconds = { [weak self] in self?.prefs.mailCodeHide ?? 0 }
@@ -557,8 +575,8 @@ final class IslandModel: ObservableObject {
         if battery.hasBattery {
             right += 26 + 6 + ResidentFormat.width("100%", size: 11, weight: .medium, digits: true) + 6
         }
-        // 20：岛体左右内边距；12：离刘海留一点空。
-        return (max(left, right) + 20 + 12).rounded(.up)
+        // 20：岛体左右内边距；18：离物理黑刘海圆角留足安全余量，避免日期/时间贴边。
+        return (max(left, right) + 20 + 18).rounded(.up)
     }
 
     /// 底部停靠时岛体的形状要垂直镜像（flare 挨着屏幕底边，圆角在上面）。
@@ -695,6 +713,16 @@ final class IslandModel: ObservableObject {
             height: m.bodySize.height
         )
         var result = isOpen ? rect.insetBy(dx: -8, dy: -10) : rect.insetBy(dx: -6, dy: -4)
+        // 极简细线模式下适当放大感应热区，鼠标移到细线附近即可轻松唤醒。
+        if !isOpen && prefs.minimalIsland && prefs.minimalHoverExpand {
+            result = result.insetBy(dx: -18, dy: -7)
+            if dockMirrored {
+                result.size.height += 7
+            } else {
+                result.origin.y -= 7
+                result.size.height += 7
+            }
+        }
         if isOpen, includeAnchor, let anchor = tapAnchor {
             let anchorY = dockMirrored ? canvas.minY : canvas.maxY - anchor.height
             result = result.union(CGRect(x: canvas.midX + anchor.minX, y: anchorY, width: anchor.width, height: anchor.height))
@@ -727,8 +755,8 @@ final class IslandModel: ObservableObject {
             }
         }
 
-        guard inside, !isOpen, !buttonDown, !showsAvoidanceHandle else {
-            if !overNotch { hoverWork?.cancel(); hoverWork = nil }
+        guard inside, !isOpen, !buttonDown, !showsAvoidanceHandle, !prefs.clickToExpand else {
+            if !overNotch || prefs.clickToExpand { hoverWork?.cancel(); hoverWork = nil }
             return
         }
         if overNotch {
@@ -1174,7 +1202,35 @@ final class IslandModel: ObservableObject {
         ))
     }
 
+    func toggleMinimalMode() {
+        prefs.minimalIsland.toggle()
+    }
+
+    func dismissHealthBanner() {
+        healthBannerWork?.cancel()
+        healthBannerWork = nil
+        if expandedHealthBanner != nil {
+            expandedHealthBanner = nil
+        }
+    }
+
+    private func showExpandedHealthBanner(_ kind: HealthService.Kind) {
+        healthBannerWork?.cancel()
+        expandedHealthBanner = kind
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.expandedHealthBanner = nil }
+        }
+        healthBannerWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: work)
+    }
+
     private func healthReminder(_ kind: HealthService.Kind) {
+        if isOpen {
+            if page != .health {
+                showExpandedHealthBanner(kind)
+            }
+            return
+        }
         switch kind {
         case .water:
             showPeek(Peek(icon: .symbol("drop.fill", .cyan), title: "喝水时间到了",

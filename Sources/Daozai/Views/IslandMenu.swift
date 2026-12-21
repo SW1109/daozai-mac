@@ -42,6 +42,7 @@ struct IslandContextMenu: View {
             .pickerStyle(.inline)
         }
         Toggle("极简模式", isOn: $prefs.minimalIsland)
+        Toggle("鼠标穿透", isOn: $prefs.mousePassthrough)
         let screens = ScreenLocator.availableScreens()
         if screens.count > 1 {
             Menu("移到显示器") {

@@ -1372,6 +1372,81 @@ enum SelfTest {
                   && SystemSampler.parseGPUStats([:]) == nil)
         }
 
+        print("▸ 上游实用体验迁移（音乐软件 / 热键穿透跟随 / 搜索 / 待办排序）")
+        do {
+            let installed = ["com.netease.163music", "com.tencent.QQMusicMac", "com.apple.Music"]
+            check("默认音乐软件优先级（指定 → 上次 → 第三方 → 苹果音乐）",
+                  NowPlayingService.resolveDefaultPlayerBundleID(installed: installed, preferredBundleID: "com.tencent.QQMusicMac", lastPlayedBundleID: "com.netease.163music") == "com.tencent.QQMusicMac"
+                  && NowPlayingService.resolveDefaultPlayerBundleID(installed: installed, preferredBundleID: "", lastPlayedBundleID: "com.tencent.QQMusicMac") == "com.tencent.QQMusicMac"
+                  && NowPlayingService.resolveDefaultPlayerBundleID(installed: installed, preferredBundleID: "com.missing.app", lastPlayedBundleID: "") == "com.netease.163music"
+                  && NowPlayingService.resolveDefaultPlayerBundleID(installed: ["com.apple.Music"], preferredBundleID: "", lastPlayedBundleID: "") == "com.apple.Music")
+            let tItems = [
+                TodoItem(text: "无提醒项", due: nil),
+                TodoItem(text: "下午提醒", due: "2026-12-21 15:00"),
+                TodoItem(text: "上午提醒", due: "2026-12-21 09:30"),
+            ]
+            check("待办按提醒时间升序排列（原序保持不变）",
+                  TodoStore.ordered(tItems, today: "2026-12-21", sortMode: .manual).map(\.text) == ["无提醒项", "下午提醒", "上午提醒"]
+                  && TodoStore.ordered(tItems, today: "2026-12-21", sortMode: .dueTime).map(\.text) == ["上午提醒", "下午提醒", "无提醒项"])
+            let nav = SettingsNavigation()
+            nav.searchQuery = "鼠标穿透"
+            let passHit = nav.searchResults.contains(where: { $0.tab == .general })
+            nav.searchQuery = "网易云"
+            let musicHit = nav.searchResults.contains(where: { $0.tab == .music })
+            check("设置全局搜索、跟随鼠标模式、穿透修饰键与极简热键",
+                  passHit && musicHit
+                  && DisplayMode.allCases.contains(.followMouse)
+                  && PassthroughModifier.option.flag == .option
+                  && IslandHotKey.optionM.keyCode != nil
+                  && IslandHotKey.controlOptionM.keyCode != nil)
+        }
+
+        print("▸ 刘海遮挡修复与三大新功能（MCP / 置物架工具箱 / 时光岛）")
+        do {
+            check("展开画布与易遮挡页面高度已放宽",
+                  Layout.canvas.height >= 400
+                  && Layout.openContentHeight(for: .focus) >= 180
+                  && Layout.openContentHeight(for: .agenda) >= 248
+                  && Layout.openContentHeight(for: .timeline) >= 220)
+
+            let initReq = Data(#"{"jsonrpc":"2.0","id":1,"method":"initialize"}"#.utf8)
+            let listReq = Data(#"{"jsonrpc":"2.0","id":2,"method":"tools/list"}"#.utf8)
+            let callReq = Data(#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_island_status","arguments":{}}}"#.utf8)
+            let badReq = Data("not-json".utf8)
+            let initResp = MCPServer.handleJSONRPC(initReq) { _, _ in ("", false) }.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let listResp = MCPServer.handleJSONRPC(listReq) { _, _ in ("", false) }.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let tools = ((listResp?["result"] as? [String: Any])?["tools"] as? [[String: Any]]) ?? []
+            let callResp = MCPServer.handleJSONRPC(callReq) { name, _ in ("ok:\(name)", false) }.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let callText = (((callResp?["result"] as? [String: Any])?["content"] as? [[String: Any]])?.first?["text"] as? String) ?? ""
+            let badResp = MCPServer.handleJSONRPC(badReq) { _, _ in ("", false) }.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let badCode = ((badResp?["error"] as? [String: Any])?["code"] as? Int) ?? 0
+            check("MCP JSON-RPC 2.0 协议与 6 工具调度正常",
+                  ((initResp?["result"] as? [String: Any])?["protocolVersion"] as? String) == "2024-11-05"
+                  && tools.count == 6
+                  && callText == "ok:get_island_status"
+                  && badCode == -32700)
+
+            let classified = ShelfTools.classify(urls: [
+                URL(fileURLWithPath: "/tmp/a.png"),
+                URL(fileURLWithPath: "/tmp/b.HEIC"),
+                URL(fileURLWithPath: "/tmp/c.pdf"),
+                URL(fileURLWithPath: "/tmp/d.txt"),
+            ])
+            let extracted = ShelfTools.extractTodoLines(from: "• 整理周报\n- [ ] 预约牙医\n1. 回复客户邮件\n!\n12\n回复客户邮件")
+            check("置物架工具箱分类与 OCR 待办清洗",
+                  classified.images.count == 2 && classified.pdfs.count == 1 && classified.others.count == 1
+                  && extracted == ["整理周报", "预约牙医", "回复客户邮件"])
+
+            check("时光岛页面注册与昼夜时段计算",
+                  IslandPage.allCases.contains(.timeline)
+                  && TimelineState.clampMinutes(-10) == 0
+                  && TimelineState.clampMinutes(1600) == 1440
+                  && TimelineState.dayPeriod(for: 360) == "清晨"
+                  && TimelineState.dayPeriod(for: 750) == "正午"
+                  && TimelineState.dayPeriod(for: 1080) == "傍晚"
+                  && TimelineState.dayPeriod(for: 1380) == "深夜")
+        }
+
         print("▸ 音乐体验与歌词双控")
         do {
             let now = Date()

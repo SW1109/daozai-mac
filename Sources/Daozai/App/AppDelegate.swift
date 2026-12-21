@@ -130,6 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         avoidance.submenu = avoidanceMenu
         menu.addItem(avoidance)
         menu.addItem(menuItem("收起时显示两侧翅膀", #selector(toggleCollapsedWings)))
+        menu.addItem(menuItem("鼠标穿透", #selector(toggleMousePassthrough)))
         menu.addItem(menuItem("设置…", #selector(openSettings), key: ","))
         menu.addItem(.separator())
         menu.addItem(menuItem("退出岛仔", #selector(quit), key: "q"))
@@ -159,6 +160,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(toggleCollapsedWings) {
             menuItem.state = model.prefs.showCollapsedWings ? .on : .off
+        } else if menuItem.action == #selector(toggleMousePassthrough) {
+            menuItem.state = model.prefs.mousePassthrough ? .on : .off
         } else if menuItem.action == #selector(toggleFullscreenAvoidance) {
             menuItem.state = model.prefs.hideInFullscreen ? .on : .off
         } else if menuItem.action == #selector(toggleWindowAvoidance) {
@@ -180,6 +183,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     @objc private func toggleCollapsedWings() {
         model.prefs.showCollapsedWings.toggle()
+    }
+
+    @objc private func toggleMousePassthrough() {
+        model.prefs.mousePassthrough.toggle()
     }
 
     @objc private func toggleFullscreenAvoidance() {

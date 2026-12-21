@@ -57,14 +57,36 @@ struct TodoPage: View {
                                     .background(Capsule().fill(Color.ink.opacity(0.15)))
                             }
                             .buttonStyle(PressScaleStyle())
-                            Button {
-                                NotificationCenter.default.post(name: .daozaiOpenSettings, object: "todo")
-                            } label: {
-                                Text("管理全部")
-                                    .font(.system(size: 10))
-                                    .foregroundStyle(Color.ink.opacity(0.45))
+                            HStack(spacing: 8) {
+                                Button {
+                                    withAnimation(Motion.page) {
+                                        store.sortMode = store.sortMode == .manual ? .dueTime : .manual
+                                    }
+                                } label: {
+                                    HStack(spacing: 3) {
+                                        Image(systemName: store.sortMode == .dueTime ? "bell.badge" : "arrow.up.arrow.down")
+                                            .font(.system(size: 8.5, weight: .semibold))
+                                        Text(store.sortMode.title)
+                                            .font(.system(size: 10, weight: .medium))
+                                    }
+                                    .foregroundStyle(Color.ink.opacity(store.sortMode == .dueTime ? 0.9 : 0.5))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.ink.opacity(store.sortMode == .dueTime ? 0.14 : 0.06)))
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                .help("切换排序：原序（支持右键上移/下移）或按提醒时间升序")
+
+                                Button {
+                                    NotificationCenter.default.post(name: .daozaiOpenSettings, object: "todo")
+                                } label: {
+                                    Text("管理")
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(Color.ink.opacity(0.45))
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
                         .frame(width: 106, alignment: .leading)
 
@@ -198,6 +220,36 @@ struct TodoRow: View {
         .frame(height: 30)
         .padding(.horizontal, 4)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.ink.opacity(0.02)))
+        .contextMenu {
+            let rawIndex = store.items.firstIndex(where: { $0.id == item.id }) ?? 0
+            Button("编辑") { withAnimation(Motion.page) { editor.begin(item) } }
+            if scheduled {
+                Button(done ? "标为未完成" : "标为完成") {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.7)) { store.toggle(item.id, today: today) }
+                }
+            }
+            Button("复制内容") { store.copyText(item) }
+            if store.sortMode == .manual {
+                Divider()
+                Button("上移") {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { store.move(item.id, offset: -1) }
+                }.disabled(rawIndex <= 0)
+                Button("下移") {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { store.move(item.id, offset: 1) }
+                }.disabled(rawIndex >= store.items.count - 1)
+                Button("置顶") {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { store.moveToTop(item.id) }
+                }.disabled(rawIndex <= 0)
+            }
+            if item.due != nil {
+                Divider()
+                Button("清除提醒") { store.clearReminder(item.id) }
+            }
+            Divider()
+            Button("删除") {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { store.delete(item.id) }
+            }
+        }
     }
 }
 

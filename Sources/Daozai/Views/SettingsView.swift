@@ -103,6 +103,7 @@ final class SettingsNavigation: ObservableObject {
         /// 岛上某一页对应的设置页（健康并在「专注与健康」，今日页没有单独设置，打开通用）。
         static func forPage(_ page: IslandPage) -> Tab {
             if page == .health { return .focus }
+            if page == .timeline { return .pages }
             return features.first { $0.page == page } ?? .general
         }
 
@@ -125,9 +126,63 @@ final class SettingsNavigation: ObservableObject {
         }
     }
 
+    struct SearchEntry: Identifiable {
+        let id: String
+        let title: String
+        let subtitle: String
+        let keywords: [String]
+        let tab: Tab
+    }
+
+    static let searchEntries: [SearchEntry] = [
+        SearchEntry(id: "login", title: "登录时启动", subtitle: "通用 → 系统", keywords: ["开机", "自启", "启动"], tab: .general),
+        SearchEntry(id: "click", title: "点击展开 / 悬停延迟", subtitle: "通用 → 交互", keywords: ["点击", "悬停", "误触", "收起", "速度"], tab: .general),
+        SearchEntry(id: "hotkey", title: "全局呼出与极简热键", subtitle: "通用 → 交互", keywords: ["快捷键", "热键", "极简", "细线", "感应"], tab: .general),
+        SearchEntry(id: "passthrough", title: "鼠标穿透与临时穿透键", subtitle: "通用 → 交互", keywords: ["穿透", "遮挡", "修饰键", "option", "alt"], tab: .general),
+        SearchEntry(id: "fullscreen", title: "全屏与窗口重叠避让", subtitle: "通用 → 窗口避让", keywords: ["全屏", "重叠", "隐藏", "避让"], tab: .general),
+        SearchEntry(id: "capture", title: "截图录屏隐藏", subtitle: "通用 → 隐私", keywords: ["截图", "录屏", "隐私"], tab: .general),
+        SearchEntry(id: "skin", title: "皮肤主题与液态玻璃", subtitle: "外观", keywords: ["皮肤", "主题", "液态玻璃", "虹彩", "极光", "深空", "冰霜", "纯黑", "外观"], tab: .appearance),
+        SearchEntry(id: "size", title: "小岛尺寸与缩放", subtitle: "外观", keywords: ["尺寸", "大小", "缩放"], tab: .appearance),
+        SearchEntry(id: "screen", title: "显示位置与跟随鼠标", subtitle: "位置", keywords: ["显示器", "多屏", "跟随鼠标", "主屏", "刘海", "停靠", "底部"], tab: .position),
+        SearchEntry(id: "resident", title: "收起常驻组件与翅膀", subtitle: "位置", keywords: ["常驻", "翅膀", "时钟", "电量"], tab: .position),
+        SearchEntry(id: "pages", title: "页面顺序与隐藏入口", subtitle: "页面管理", keywords: ["页面", "顺序", "隐藏", "开关", "时光", "时光岛"], tab: .pages),
+        SearchEntry(id: "mcp", title: "MCP 助手接口", subtitle: "通用 → MCP 助手接口", keywords: ["mcp", "claude", "cursor", "antigravity", "接口", "自动化", "端口"], tab: .general),
+        SearchEntry(id: "music-app", title: "默认打开的音乐软件", subtitle: "音乐", keywords: ["音乐", "播放器", "网易云", "qq音乐", "spotify", "汽水", "酷狗"], tab: .music),
+        SearchEntry(id: "lyrics", title: "页内歌词与单行歌词", subtitle: "音乐", keywords: ["歌词", "音量", "切歌"], tab: .music),
+        SearchEntry(id: "focus", title: "番茄专注时长", subtitle: "专注与健康", keywords: ["专注", "番茄", "休息", "倒计时"], tab: .focus),
+        SearchEntry(id: "health", title: "喝水久坐与提示音", subtitle: "专注与健康", keywords: ["喝水", "久坐", "健康", "提示音", "声音", "午休"], tab: .focus),
+        SearchEntry(id: "todo", title: "待办列表与排序", subtitle: "待办", keywords: ["待办", "任务", "提醒", "排序", "重复"], tab: .todo),
+        SearchEntry(id: "shelf", title: "置物架与剪贴板历史", subtitle: "置物与剪贴板", keywords: ["置物架", "拖拽", "多选", "剪贴板", "历史"], tab: .shelf),
+        SearchEntry(id: "messages", title: "微信、飞书、钉钉未读", subtitle: "消息提醒", keywords: ["消息", "微信", "qq", "飞书", "钉钉", "红点", "辅助功能"], tab: .messages),
+        SearchEntry(id: "mail", title: "邮箱账号与验证码", subtitle: "邮箱", keywords: ["邮箱", "邮件", "imap", "授权码", "刷新"], tab: .mail),
+        SearchEntry(id: "agenda", title: "系统日历与月历日程", subtitle: "日程", keywords: ["日程", "日历", "月历", "会议", "提醒"], tab: .agenda),
+        SearchEntry(id: "codes", title: "短信与邮件验证码", subtitle: "验证码", keywords: ["验证码", "短信", "复制", "完全磁盘"], tab: .codes),
+        SearchEntry(id: "quota", title: "AI 额度与 Antigravity", subtitle: "AI 额度", keywords: ["额度", "ai", "antigravity", "claude", "codex", "kimi", "排序"], tab: .quota),
+        SearchEntry(id: "weather", title: "天气城市与和风密钥", subtitle: "天气", keywords: ["天气", "城市", "定位", "和风", "预报"], tab: .weather),
+        SearchEntry(id: "perf", title: "处理器、内存、GPU 与网速", subtitle: "系统性能", keywords: ["性能", "cpu", "gpu", "显卡", "显存", "内存", "网速"], tab: .performance),
+        SearchEntry(id: "devices", title: "蓝牙耳机与接收器电量", subtitle: "无线设备", keywords: ["蓝牙", "耳机", "罗技", "接收器", "鼠标", "键盘", "电量"], tab: .devices),
+        SearchEntry(id: "about", title: "版本与检查更新", subtitle: "关于", keywords: ["关于", "版本", "更新", "github"], tab: .about),
+    ]
+
     @Published var tab: Tab = .general
     @Published var hovered: Tab?
     @Published var expanded: Set<String> = []
+    @Published var searchQuery: String = ""
+
+    var searchResults: [SearchEntry] {
+        let terms = searchQuery
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+            .split(whereSeparator: { $0.isWhitespace })
+            .map(String.init)
+        guard !terms.isEmpty else { return [] }
+        return Self.searchEntries.filter { entry in
+            let haystack = ([entry.title, entry.subtitle, entry.tab.title] + entry.keywords)
+                .joined(separator: " ")
+                .lowercased()
+            return terms.allSatisfy { haystack.contains($0) }
+        }
+    }
 
     /// 可折叠区域的展开状态（不持久化）。
     func expansion(_ key: String) -> Binding<Bool> {
@@ -158,6 +213,7 @@ extension IslandPage {
         case .devices: return Color(hex: 0x2F7DF6)
         case .performance: return Color(hex: 0x207C80)
         case .quota: return Color(hex: 0x3D8F65)
+        case .timeline: return Color(hex: 0xF59E0B)
         case .today: return Color(hex: 0x85878D)
         case .todo: return Color(hex: 0x23C575)
         case .focus: return Color(hex: 0xFF8A30)
@@ -304,17 +360,62 @@ struct SettingsSidebar: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             // 给左上角的红绿灯留位置。
-            Color.clear.frame(height: 40)
+            Color.clear.frame(height: 36)
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(SettingsPalette.secondary)
+                TextField("搜索设置…", text: $navigation.searchQuery)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                if !navigation.searchQuery.isEmpty {
+                    Button {
+                        navigation.searchQuery = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.system(size: 11))
+                            .foregroundStyle(SettingsPalette.secondary.opacity(0.8))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("清空搜索")
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(SettingsPalette.sidebarHover.opacity(0.75))
+            )
+            .padding(.bottom, 8)
+
+            let searching = !navigation.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 2) {
-                    groupLabel("岛仔")
-                    ForEach(SettingsNavigation.Tab.island) { row($0) }
-                    let features = visibleFeatures
-                    if !features.isEmpty {
-                        groupLabel("功能").padding(.top, 8)
-                        ForEach(features) { row($0) }
+                    if searching {
+                        let hits = navigation.searchResults
+                        if hits.isEmpty {
+                            Text("没有匹配的设置项")
+                                .font(.system(size: 12))
+                                .foregroundStyle(SettingsPalette.secondary)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 10)
+                        } else {
+                            groupLabel("搜索结果（\(hits.count)）")
+                            ForEach(hits) { entry in
+                                searchRow(entry)
+                            }
+                        }
+                    } else {
+                        groupLabel("岛仔")
+                        ForEach(SettingsNavigation.Tab.island) { row($0) }
+                        let features = visibleFeatures
+                        if !features.isEmpty {
+                            groupLabel("功能").padding(.top, 8)
+                            ForEach(features) { row($0) }
+                        }
                     }
                 }
+                .padding(.bottom, 6)
             }
             Rectangle()
                 .fill(SettingsPalette.separator)
@@ -327,6 +428,36 @@ struct SettingsSidebar: View {
         .padding(.bottom, 12)
         .frame(maxHeight: .infinity, alignment: .top)
         .background(SettingsPalette.sidebar)
+    }
+
+    private func searchRow(_ entry: SettingsNavigation.SearchEntry) -> some View {
+        Button {
+            navigation.tab = entry.tab
+            navigation.searchQuery = ""
+        } label: {
+            HStack(spacing: 8) {
+                SettingsIconTile(symbol: entry.tab.symbol, color: entry.tab.color, size: 20)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(entry.title)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(SettingsPalette.primary)
+                        .lineLimit(1)
+                    Text(entry.subtitle)
+                        .font(.system(size: 10))
+                        .foregroundStyle(SettingsPalette.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .fill(SettingsPalette.sidebarHover.opacity(navigation.tab == entry.tab ? 0.65 : 0))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func groupLabel(_ text: String) -> some View {
@@ -489,13 +620,41 @@ struct GeneralSettings: View {
             }
 
             SettingsSection("交互") {
-                SettingsSliderRow(title: "悬停展开", value: $prefs.hoverDelay, range: 0.05...0.8)
+                SettingToggle("仅点击展开", detail: "关闭悬停自动展开，避免鼠标经过顶部菜单栏时误触；仍可通过点按或热键展开", isOn: $prefs.clickToExpand)
+                SettingsDivider()
+                if !prefs.clickToExpand {
+                    SettingsSliderRow(title: "悬停展开", value: $prefs.hoverDelay, range: 0.05...0.8)
+                }
                 SettingsSliderRow(title: "移开收起", value: $prefs.leaveDelay, range: 0.05...0.8)
+                SettingsDivider()
+                SettingToggle("极简模式扩大感应范围", detail: "极简细线收起时适当放大感应区，鼠标靠近细线即可唤醒", isOn: $prefs.minimalHoverExpand)
                 SettingsDivider()
                 SettingsRow("全局呼出热键") {
                     Picker("", selection: $prefs.toggleHotKey) {
                         ForEach(IslandHotKey.allCases) { key in
                             Text(key.title).tag(key)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                SettingsDivider()
+                SettingsRow("切换极简细线热键") {
+                    Picker("", selection: $prefs.minimalHotKey) {
+                        ForEach(IslandHotKey.allCases) { key in
+                            Text(key.title).tag(key)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                SettingsDivider()
+                SettingToggle("常驻鼠标穿透", detail: "开启后点击会直接落到小岛下方窗口，重启后保留设置；可从顶部菜单栏随时关闭", isOn: $prefs.mousePassthrough)
+                SettingsDivider()
+                SettingsRow("按住临时穿透") {
+                    Picker("", selection: $prefs.passthroughModifier) {
+                        ForEach(PassthroughModifier.allCases) { mod in
+                            Text(mod.title).tag(mod)
                         }
                     }
                     .labelsHidden()
@@ -539,6 +698,69 @@ struct GeneralSettings: View {
             SettingsSection("隐私") {
                 SettingToggle("在截图和录屏中隐藏小岛", detail: "部分基于 ScreenCaptureKit 的录屏工具可能不遵守这项设置。", isOn: $prefs.hideFromCapture)
             }
+
+            MCPSettingsSection(prefs: prefs, mcp: model.mcp)
+        }
+    }
+}
+
+private struct MCPSettingsSection: View {
+    @ObservedObject var prefs: Preferences
+    @ObservedObject var mcp: MCPServer
+
+    var body: some View {
+        SettingsSection("MCP 助手接口") {
+            SettingToggle(
+                "启用本地 MCP 服务（仅限本机 127.0.0.1）",
+                detail: "让 Claude Desktop、Cursor、Antigravity 等助手直接查询日程、添加待办与控制专注计时。",
+                isOn: $prefs.mcpEnabled
+            )
+            SettingsDivider()
+            SettingsStepperRow(title: "本地端口", value: $prefs.mcpPort, range: 1024...65535, step: 1) { "\($0)" }
+            SettingsDivider()
+            SettingsRow("服务状态") {
+                HStack(spacing: 8) {
+                    if let error = mcp.lastError {
+                        Text(error)
+                            .font(.system(size: 11))
+                            .foregroundStyle(SettingsPalette.warning)
+                            .lineLimit(1)
+                    } else if mcp.isRunning {
+                        Text("运行中 · 端口 \(mcp.activePort) · 已调用 \(mcp.requestCount) 次")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.green)
+                    } else {
+                        Text("未开启")
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(SettingsPalette.secondary)
+                    }
+                }
+            }
+            SettingsDivider()
+            HStack(spacing: 8) {
+                Button("复制 stdio 配置") {
+                    let config = """
+                    {
+                      "mcpServers": {
+                        "daozai": {
+                          "command": "/Applications/Daozai.app/Contents/MacOS/Daozai",
+                          "args": ["--mcp-stdio"]
+                        }
+                      }
+                    }
+                    """
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    pb.setString(config, forType: .string)
+                }
+                Button("复制 HTTP 地址") {
+                    let pb = NSPasteboard.general
+                    pb.clearContents()
+                    pb.setString("http://127.0.0.1:\(prefs.mcpPort)/mcp", forType: .string)
+                }
+                Spacer()
+            }
+            SettingsHint("提供 6 个工具：list_todos、add_todo、toggle_todo、list_events、control_focus、get_island_status。配置完成后在对应助手中重启 MCP 连接即可。")
         }
     }
 }
@@ -1141,6 +1363,17 @@ struct MusicSettings: View {
             }
 
             SettingsSection("播放信息") {
+                SettingsRow("默认打开的音乐软件") {
+                    Picker("", selection: $prefs.preferredMusicApp) {
+                        Text("自动（优先上次播放）").tag("")
+                        ForEach(player.installedMusicApps) { app in
+                            Text(app.name).tag(app.bundleID)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                }
+                SettingsDivider()
                 SettingsRow("来源") {
                     Text(player.sourceSummary)
                         .font(.system(size: 12))

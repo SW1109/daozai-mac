@@ -8,6 +8,9 @@ enum DaozaiMain {
         if CommandLine.arguments.contains("--selftest") {
             exit(SelfTest.run())
         }
+        if CommandLine.arguments.contains("--mcp-stdio") {
+            exit(MCPStdioBridge.run())
+        }
         if !SingleInstance.acquire() {
             SingleInstance.handOverAndExit()
         }

@@ -79,10 +79,15 @@ struct BatteryGlyph: View {
     let charging: Bool
 
     var body: some View {
-        Image(systemName: Self.symbol(level: level, charging: charging))
-            .font(.system(size: 13))
-            .symbolRenderingMode(.hierarchical)
-            .foregroundStyle(color)
+        if charging {
+            ChargingBatteryVector(level: level)
+                .frame(width: 21, height: 11)
+        } else {
+            Image(systemName: Self.symbol(level: level, charging: false))
+                .font(.system(size: 13))
+                .symbolRenderingMode(.hierarchical)
+                .foregroundStyle(color)
+        }
     }
 
     private var color: Color {
@@ -98,6 +103,39 @@ struct BatteryGlyph: View {
         case ..<63: return "battery.50percent"
         case ..<88: return "battery.75percent"
         default: return "battery.100percent"
+        }
+    }
+}
+
+/// 自绘充电电池图标：按真实电量比例填充绿色进度并叠加小闪电，不再恒定显示满格。
+private struct ChargingBatteryVector: View {
+    let level: Int
+
+    var body: some View {
+        let clamped = min(max(level, 0), 100)
+        HStack(spacing: 1) {
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: 2.5, style: .continuous)
+                    .strokeBorder(Color.green.opacity(0.85), lineWidth: 1)
+                GeometryReader { proxy in
+                    let inner = max(proxy.size.width - 3, 0)
+                    let fillWidth = max(inner * CGFloat(clamped) / 100, clamped > 0 ? 1.5 : 0)
+                    RoundedRectangle(cornerRadius: 1.2, style: .continuous)
+                        .fill(Color.green.opacity(0.85))
+                        .frame(width: fillWidth)
+                        .padding(1.5)
+                }
+                Image(systemName: "bolt.fill")
+                    .font(.system(size: 7.5, weight: .black))
+                    .foregroundStyle(Color.white)
+                    .shadow(color: Color.black.opacity(0.55), radius: 0.8)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .frame(width: 18, height: 10.5)
+
+            RoundedRectangle(cornerRadius: 0.8, style: .continuous)
+                .fill(Color.green.opacity(0.85))
+                .frame(width: 1.8, height: 4.5)
         }
     }
 }

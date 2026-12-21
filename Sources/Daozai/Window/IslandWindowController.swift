@@ -29,8 +29,9 @@ final class IslandWindowController {
         panel = IslandPanel(contentRect: CGRect(origin: .zero, size: Layout.canvas))
         let root = IslandRootView(model: model, player: model.nowPlaying, prefs: model.prefs, lyrics: model.lyrics, unread: model.unread)
         let host = FirstMouseHostingView(rootView: root)
-        // 窗口尺寸固定，不随 SwiftUI 内容变化。
+        // 窗口尺寸固定，不随 SwiftUI 内容变化；清掉隐式 safeArea 避免与面板坐标冲突。
         host.sizingOptions = []
+        host.safeAreaRegions = []
         host.frame = CGRect(origin: .zero, size: Layout.canvas)
         host.autoresizingMask = [.width, .height]
         // 拖放交给外层容器处理（见 IslandContainerView）。
@@ -88,7 +89,11 @@ final class IslandWindowController {
                 self.focusForShortcuts()
             }
         }
+        hotKeyManager.onToggleMinimal = { [weak self] in
+            self?.model.toggleMinimalMode()
+        }
         hotKeyManager.register(model.prefs.toggleHotKey)
+        hotKeyManager.registerMinimal(model.prefs.minimalHotKey)
     }
 
     /// 0 → 1 → 2 → 3 → 2 → … → -3 → … → 0，一个来回 12 步。
@@ -232,6 +237,18 @@ final class IslandWindowController {
         }) {
             monitors.append(monitor)
         }
+        // 监听修饰键变化，支持按住快捷键临时鼠标穿透。
+        if let monitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged, handler: { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateModifierPassthrough() }
+        }) {
+            monitors.append(monitor)
+        }
+        if let monitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged, handler: { [weak self] event in
+            MainActor.assumeIsolated { self?.updateModifierPassthrough() }
+            return event
+        }) {
+            monitors.append(monitor)
+        }
         // 展开时响应滚轮翻页（水平全岛响应；垂直只在顶栏和底部切页栏响应，不抢占列表滚动）。
         if let monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel, handler: { [weak self] event in
             let snapshot = ScrollSnapshot(event: event)
@@ -366,6 +383,21 @@ final class IslandWindowController {
             .receive(on: RunLoop.main)
             .sink { [weak self] key in self?.hotKeyManager.register(key) }
             .store(in: &cancellables)
+        model.prefs.$minimalHotKey
+            .dropFirst()
+            .removeDuplicates()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] key in self?.hotKeyManager.registerMinimal(key) }
+            .store(in: &cancellables)
+        Publishers.MergeMany([
+            model.prefs.$mousePassthrough.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$passthroughModifier.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$minimalHoverExpand.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+            model.prefs.$clickToExpand.removeDuplicates().map { _ in () }.eraseToAnyPublisher(),
+        ])
+        .receive(on: RunLoop.main)
+        .sink { [weak self] _ in self?.trackPointer() }
+        .store(in: &cancellables)
 
         // 未读或收起翅膀条件变化时翅膀会伸缩，也要重新判断指针区域。
         Publishers.MergeMany([
@@ -407,12 +439,76 @@ final class IslandWindowController {
     }
 
     private var lastMouse = CGPoint(x: -1, y: -1)
+    private var temporaryPassthrough = false
+    private var followScreenWork: DispatchWorkItem?
+    private var pendingScreenID: UInt32 = 0
+
+    private func updateModifierPassthrough() {
+        let shouldPass: Bool
+        if let flag = model.prefs.passthroughModifier.flag {
+            shouldPass = NSEvent.modifierFlags.contains(flag)
+        } else {
+            shouldPass = false
+        }
+        if shouldPass != temporaryPassthrough {
+            temporaryPassthrough = shouldPass
+            trackPointer()
+        }
+    }
+
+    private func scheduleFollowMouseScreen(ifNeededAt mouse: CGPoint) {
+        guard model.prefs.displayMode == .followMouse,
+              !model.isOpen,
+              !model.isMovingIsland,
+              !IslandModel.menuOpen,
+              let screen = ScreenLocator.screen(containing: mouse) else {
+            followScreenWork?.cancel()
+            followScreenWork = nil
+            pendingScreenID = 0
+            return
+        }
+        let targetID = ScreenLocator.screenID(screen)
+        let currentID = ScreenLocator.screen(containing: CGPoint(x: panel.frame.midX, y: panel.frame.midY)).map(ScreenLocator.screenID) ?? 0
+        guard targetID != currentID else {
+            followScreenWork?.cancel()
+            followScreenWork = nil
+            pendingScreenID = 0
+            return
+        }
+        guard targetID != pendingScreenID else { return }
+        followScreenWork?.cancel()
+        pendingScreenID = targetID
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self,
+                      self.model.prefs.displayMode == .followMouse,
+                      !self.model.isOpen,
+                      !self.model.isMovingIsland,
+                      !IslandModel.menuOpen else { return }
+                self.reposition()
+            }
+        }
+        followScreenWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
+    }
 
     private func trackPointer() {
         guard !model.isMovingIsland else { return }
         let mouse = NSEvent.mouseLocation
         let moved = mouse != lastMouse
         lastMouse = mouse
+        scheduleFollowMouseScreen(ifNeededAt: mouse)
+
+        let passthrough = (model.prefs.mousePassthrough || temporaryPassthrough) && !model.isDraggingFiles
+        if passthrough {
+            if !panel.ignoresMouseEvents {
+                panel.ignoresMouseEvents = true
+            }
+            model.pointer(inside: false, overNotch: false, moved: false)
+            model.fluidPointer.update(nil)
+            return
+        }
+
         let frame = panel.frame
         // 点开后指针进了展开的岛，点开前收起的那块就不再算在岛上。
         if model.hasTapAnchor && model.isOpen && model.hitRect(canvas: frame, includeAnchor: false).contains(mouse) {

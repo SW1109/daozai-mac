@@ -14,9 +14,9 @@ struct FocusPage: View {
     var body: some View {
         HStack(spacing: 22) {
             ring
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(focus.clockText)
-                    .font(.system(size: 38, weight: .bold, design: .rounded))
+                    .font(.system(size: 34, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(resting ? Self.rest : Color.ink)
                     .contentTransition(.numericText(countsDown: true))

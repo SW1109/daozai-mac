@@ -34,7 +34,7 @@ struct ShelfPage: View {
             }
             ZStack {
                 if shelf.tab == .files {
-                    ShelfFiles(shelf: shelf)
+                    ShelfFiles(shelf: shelf, todos: model.todos)
                         .transition(.opacity.combined(with: .offset(x: -14)))
                 } else {
                     ClipboardList(clipboard: clipboard, todos: model.todos)
@@ -173,6 +173,7 @@ struct ShelfPage: View {
 
 struct ShelfFiles: View {
     @ObservedObject var shelf: ShelfStore
+    let todos: TodoStore
 
     var body: some View {
         if shelf.items.isEmpty {
@@ -182,7 +183,7 @@ struct ShelfFiles: View {
                     .foregroundStyle(Color.ink.opacity(0.6))
                 Text("把文件拖到这儿")
                     .font(.system(size: 12, weight: .semibold))
-                Text("只记位置，不复制文件 · 点一下打开，拖出去可以放到别的应用")
+                Text("只记位置，不复制文件 · 勾选或 ⌘ 点按可多选批量拖出或处理")
                     .font(.system(size: 10))
                     .foregroundStyle(Color.ink.opacity(0.45))
             }
@@ -192,18 +193,87 @@ struct ShelfFiles: View {
                     .strokeBorder(Color.ink.opacity(0.2), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
             )
         } else {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(shelf.items, id: \.self) { url in
-                        ShelfTile(url: url, shelf: shelf, fresh: shelf.recent.contains(url))
-                            .transition(.asymmetric(
-                                insertion: AnyTransition.opacity.combined(with: .offset(x: 30)).combined(with: .scale(scale: 0.8)),
-                                removal: AnyTransition.opacity.combined(with: .scale(scale: 0.6))
-                            ))
+            let targets = shelf.toolTargets()
+            let classified = ShelfTools.classify(urls: targets)
+            VStack(spacing: 4) {
+                HStack(spacing: 6) {
+                    if shelf.isProcessingTool {
+                        ProgressView()
+                            .controlSize(.mini)
+                        Text("正在处理…")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Color.ink.opacity(0.7))
+                    } else if let notice = shelf.toolNotice {
+                        Text(notice)
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(shelf.toolNoticeIsError ? Color.orange : Color.green)
+                            .lineLimit(1)
+                    } else if !shelf.selected.isEmpty {
+                        Text("已选 \(shelf.selected.count) 项 · 拖出可批量发送")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(Color.ink.opacity(0.75))
+                    } else {
+                        Text("\(shelf.items.count) 项 · 勾选或右键可批量操作")
+                            .font(.system(size: 10))
+                            .foregroundStyle(Color.ink.opacity(0.42))
                     }
+                    Spacer(minLength: 4)
+                    if !shelf.selected.isEmpty {
+                        Button("取消选择") {
+                            withAnimation(.easeOut(duration: 0.15)) { shelf.clearSelection() }
+                        }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color.ink.opacity(0.6))
+                    }
+                    Menu {
+                        Button("压缩图片（\(classified.images.count)）") { shelf.runCompressImages() }
+                            .disabled(classified.images.isEmpty || shelf.isProcessingTool)
+                        Button("多图拼长图（\(classified.images.count)）") { shelf.runStitchImages() }
+                            .disabled(classified.images.count < 2 || shelf.isProcessingTool)
+                        Divider()
+                        Button("截图识别文字并复制") { shelf.runOCRCopy() }
+                            .disabled(classified.images.isEmpty || shelf.isProcessingTool)
+                        Button("从截图提取待办") { shelf.runOCRExtractTodos(todos: todos) }
+                            .disabled(classified.images.isEmpty || shelf.isProcessingTool)
+                        Divider()
+                        Button("PDF 摘录文本（\(classified.pdfs.count)）") { shelf.runExtractPDF() }
+                            .disabled(classified.pdfs.isEmpty || shelf.isProcessingTool)
+                        Button("打包为 ZIP（\(targets.count)）") { shelf.runArchiveZIP() }
+                            .disabled(targets.isEmpty || shelf.isProcessingTool)
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: "wand.and.stars")
+                                .font(.system(size: 9.5, weight: .semibold))
+                            Text("工具")
+                                .font(.system(size: 10, weight: .semibold))
+                        }
+                        .foregroundStyle(Color.ink.opacity(0.82))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.ink.opacity(0.12)))
+                        .contentShape(Rectangle())
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                    .help("实用工具箱：压缩图片、拼长图、OCR 识别与提取待办、PDF 摘录、打包 ZIP（输出到下载/岛仔处理）")
                 }
-                .padding(.horizontal, 4)
-                .animation(.spring(response: 0.4, dampingFraction: 0.78), value: shelf.items)
+                .padding(.horizontal, 10)
+                .padding(.top, 5)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(shelf.items, id: \.self) { url in
+                            ShelfTile(url: url, shelf: shelf, todos: todos, fresh: shelf.recent.contains(url))
+                                .transition(.asymmetric(
+                                    insertion: AnyTransition.opacity.combined(with: .offset(x: 30)).combined(with: .scale(scale: 0.8)),
+                                    removal: AnyTransition.opacity.combined(with: .scale(scale: 0.6))
+                                ))
+                        }
+                    }
+                    .padding(.horizontal, 4)
+                    .animation(.spring(response: 0.4, dampingFraction: 0.78), value: shelf.items)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.ink.opacity(0.05)))
@@ -216,57 +286,136 @@ struct ShelfFiles: View {
 struct ShelfTile: View {
     let url: URL
     @ObservedObject var shelf: ShelfStore
+    let todos: TodoStore
     let fresh: Bool
+
+    private var isSelected: Bool { shelf.selected.contains(url) }
+    private var showSelectBadge: Bool { isSelected || shelf.hovered == url }
 
     var body: some View {
         let info = shelf.info(url)
         let exists = info.exists
-        ZStack(alignment: .topTrailing) {
-            Button {
-                if exists { shelf.open(url) }
-            } label: {
-                VStack(spacing: 3) {
-                    Image(nsImage: shelf.icon(url))
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: 38, height: 38)
-                        .opacity(exists ? 1 : 0.35)
-                        .shadow(color: .black.opacity(0.35), radius: 3, y: 2)
-                    Text(url.lastPathComponent)
-                        .font(.system(size: 10, weight: .semibold))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: 62)
-                    Text(info.detail)
-                        .font(.system(size: 8.5))
-                        .foregroundStyle(exists ? Color.ink.opacity(0.45) : Color.orange)
-                        .lineLimit(1)
-                }
-                .frame(width: 66, height: 82)
-                .background(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.ink.opacity(shelf.hovered == url ? 0.09 : 0))
-                )
-                .contentShape(Rectangle())
+        let index = shelf.items.firstIndex(of: url) ?? 0
+        ZStack {
+            VStack(spacing: 3) {
+                Image(nsImage: shelf.icon(url))
+                    .resizable()
+                    .interpolation(.high)
+                    .frame(width: 38, height: 38)
+                    .opacity(exists ? 1 : 0.35)
+                    .shadow(color: .black.opacity(0.35), radius: 3, y: 2)
+                Text(url.lastPathComponent)
+                    .font(.system(size: 10, weight: .semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: 62)
+                Text(info.detail)
+                    .font(.system(size: 8.5))
+                    .foregroundStyle(exists ? Color.ink.opacity(0.45) : Color.orange)
+                    .lineLimit(1)
             }
-            .buttonStyle(PressScaleStyle())
-            .help(exists ? "\(url.path)\n点按打开，拖出去放到别的应用" : "文件已移动或删除，可以从置物架移除")
+            .frame(width: 66, height: 82)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(isSelected ? Color.accentColor.opacity(0.24) : Color.ink.opacity(shelf.hovered == url ? 0.09 : 0))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(isSelected ? Color.accentColor.opacity(0.7) : Color.clear, lineWidth: 1)
+                    )
+            )
+            .overlay(
+                ShelfDragHost(
+                    url: url,
+                    exists: exists,
+                    shelf: shelf,
+                    onClick: { commandHeld in
+                        if commandHeld {
+                            shelf.toggleSelect(url)
+                        } else if exists {
+                            shelf.open(url)
+                        }
+                    }
+                )
+            )
+            .contentShape(Rectangle())
+            .help(exists ? "\(url.path)\n点按打开，⌘ 点按多选，拖出可批量发送，拖到其他图标上排序" : "文件已移动或删除，可以从置物架移除")
             .onHover { inside in
                 withAnimation(.easeOut(duration: 0.12)) {
                     if inside { shelf.hovered = url } else if shelf.hovered == url { shelf.hovered = nil }
                 }
             }
-            .onDrag {
-                NSItemProvider(object: url as NSURL)
+            .onDrop(of: [.fileURL], isTargeted: nil) { providers in
+                guard let provider = providers.first else { return false }
+                _ = provider.loadObject(ofClass: URL.self) { dropped, _ in
+                    guard let dropped else { return }
+                    DispatchQueue.main.async {
+                        MainActor.assumeIsolated {
+                            if shelf.items.contains(where: { $0.standardizedFileURL == dropped.standardizedFileURL }) {
+                                withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+                                    shelf.reorder(moving: dropped, before: url)
+                                }
+                            } else {
+                                shelf.add([dropped])
+                            }
+                        }
+                    }
+                }
+                return true
             }
             .contextMenu {
                 Button("打开") { shelf.open(url) }.disabled(!exists)
+                Button(isSelected ? "取消选中" : "选中（用于批量拖出）") { shelf.toggleSelect(url) }
                 Button("在访达中显示") { shelf.reveal(url) }.disabled(!exists)
                 Button("复制完整路径") { shelf.copyPath(url) }
+                if exists {
+                    let ext = url.pathExtension.lowercased()
+                    Divider()
+                    if ShelfTools.imageExtensions.contains(ext) {
+                        Button("压缩图片") { shelf.runCompressImages(primary: url) }
+                        Button("识别文字并复制") { shelf.runOCRCopy(primary: url) }
+                        Button("提取为待办") { shelf.runOCRExtractTodos(todos: todos, primary: url) }
+                    } else if ShelfTools.pdfExtensions.contains(ext) {
+                        Button("摘录 PDF 文本") { shelf.runExtractPDF(primary: url) }
+                    }
+                    Button("打包为 ZIP") { shelf.runArchiveZIP(primary: url) }
+                }
+                Divider()
+                Button("前移") {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { shelf.move(url, offset: -1) }
+                }.disabled(index <= 0)
+                Button("后移") {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { shelf.move(url, offset: 1) }
+                }.disabled(index >= shelf.items.count - 1)
+                Button("移到最前") {
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { shelf.moveToFront(url) }
+                }.disabled(index <= 0)
                 Divider()
                 Button("从置物架移除") {
                     withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { shelf.remove(url) }
                 }
+            }
+
+            if showSelectBadge {
+                Button {
+                    withAnimation(.easeOut(duration: 0.14)) { shelf.toggleSelect(url) }
+                } label: {
+                    ZStack {
+                        Circle()
+                            .fill(isSelected ? Color.accentColor : Color.black.opacity(0.45))
+                            .overlay(Circle().strokeBorder(Color.white.opacity(isSelected ? 0.9 : 0.55), lineWidth: 1))
+                        if isSelected {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 7.5, weight: .bold))
+                                .foregroundStyle(Color.white)
+                        }
+                    }
+                    .frame(width: 15, height: 15)
+                    .contentShape(Circle())
+                }
+                .buttonStyle(PressScaleStyle())
+                .padding(4)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .help(isSelected ? "取消选中" : "选中文件以批量拖出")
             }
 
             Button {
@@ -281,10 +430,89 @@ struct ShelfTile: View {
             }
             .buttonStyle(PressScaleStyle())
             .padding(4)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             .help("从置物架移除，保留原文件")
         }
+        .frame(width: 66, height: 82)
         .scaleEffect(fresh ? 1.06 : 1)
         .animation(.spring(response: 0.4, dampingFraction: 0.55), value: fresh)
+    }
+}
+
+/// 基于 AppKit NSDraggingSource 的拖拽层：解决非激活面板下 SwiftUI .onDrag 兼容性差与无法批量拖出多选文件的问题。
+private struct ShelfDragHost: NSViewRepresentable {
+    let url: URL
+    let exists: Bool
+    let shelf: ShelfStore
+    let onClick: (Bool) -> Void
+
+    func makeNSView(context: Context) -> DragSourceView {
+        let view = DragSourceView()
+        view.url = url
+        view.exists = exists
+        view.shelf = shelf
+        view.onClick = onClick
+        return view
+    }
+
+    func updateNSView(_ nsView: DragSourceView, context: Context) {
+        nsView.url = url
+        nsView.exists = exists
+        nsView.shelf = shelf
+        nsView.onClick = onClick
+    }
+
+    final class DragSourceView: NSView, NSDraggingSource {
+        var url: URL?
+        var exists = true
+        weak var shelf: ShelfStore?
+        var onClick: ((Bool) -> Void)?
+
+        private var downPoint: NSPoint?
+        private var dragging = false
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func mouseDown(with event: NSEvent) {
+            downPoint = convert(event.locationInWindow, from: nil)
+            dragging = false
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard !dragging, let downPoint, let url, exists, let shelf else { return }
+            let current = convert(event.locationInWindow, from: nil)
+            if hypot(current.x - downPoint.x, current.y - downPoint.y) < 4 { return }
+            dragging = true
+            let batch = shelf.orderedSelection(primary: url)
+            let items: [NSDraggingItem] = batch.enumerated().map { idx, fileURL in
+                let item = NSDraggingItem(pasteboardWriter: fileURL as NSURL)
+                let icon = shelf.icon(fileURL)
+                let offset = CGFloat(min(idx, 3)) * 5
+                let frame = NSRect(
+                    x: current.x - 19 + offset,
+                    y: current.y - 19 - offset,
+                    width: 38,
+                    height: 38
+                )
+                item.setDraggingFrame(frame, contents: icon)
+                return item
+            }
+            beginDraggingSession(with: items, event: event, source: self)
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            defer {
+                downPoint = nil
+                dragging = false
+            }
+            guard !dragging, downPoint != nil else { return }
+            let commandHeld = event.modifierFlags.contains(.command)
+            onClick?(commandHeld)
+        }
+
+        func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+            context == .withinApplication ? [.move, .copy] : [.copy, .generic]
+        }
     }
 }
 

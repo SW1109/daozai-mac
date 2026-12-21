@@ -8,6 +8,8 @@ enum DisplayMode: String, CaseIterable, Identifiable {
     case notchFirst
     /// 始终放在主显示器（带菜单栏的那块屏幕）。
     case primary
+    /// 自动跟随鼠标指针所在的显示器。
+    case followMouse
     /// 固定放在用户指定的显示器（断开时自动回退到主显示器）。
     case specific
 
@@ -17,7 +19,39 @@ enum DisplayMode: String, CaseIterable, Identifiable {
         switch self {
         case .notchFirst: return "刘海屏优先"
         case .primary: return "主显示器（带菜单栏）"
+        case .followMouse: return "跟随鼠标所在屏幕"
         case .specific: return "指定显示器"
+        }
+    }
+}
+
+/// 按住指定修饰键时临时开启鼠标穿透，方便直接操作被小岛遮挡的窗口或标签页。
+enum PassthroughModifier: String, CaseIterable, Identifiable {
+    case off
+    case option
+    case command
+    case control
+    case shift
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .off: return "关闭"
+        case .option: return "⌥ Option"
+        case .command: return "⌘ Command"
+        case .control: return "⌃ Control"
+        case .shift: return "⇧ Shift"
+        }
+    }
+
+    var flag: NSEvent.ModifierFlags? {
+        switch self {
+        case .off: return nil
+        case .option: return .option
+        case .command: return .command
+        case .control: return .control
+        case .shift: return .shift
         }
     }
 }
@@ -363,6 +397,38 @@ final class Preferences: ObservableObject {
     @Published var toggleHotKey: IslandHotKey {
         didSet { defaults.set(toggleHotKey.rawValue, forKey: Keys.toggleHotKey) }
     }
+    /// 快捷键临时切换极简模式（收成细线）。
+    @Published var minimalHotKey: IslandHotKey {
+        didSet { defaults.set(minimalHotKey.rawValue, forKey: Keys.minimalHotKey) }
+    }
+    /// 仅点击展开（关闭悬停自动展开，减少经过菜单栏时误触）。
+    @Published var clickToExpand: Bool {
+        didSet { defaults.set(clickToExpand, forKey: Keys.clickToExpand) }
+    }
+    /// 极简模式下扩大感应热区，鼠标靠近细线即可唤醒。
+    @Published var minimalHoverExpand: Bool {
+        didSet { defaults.set(minimalHoverExpand, forKey: Keys.minimalHoverExpand) }
+    }
+    /// 常驻鼠标穿透开关（重启后记住用户选择，可从顶部菜单栏随时恢复）。
+    @Published var mousePassthrough: Bool {
+        didSet { defaults.set(mousePassthrough, forKey: Keys.mousePassthrough) }
+    }
+    /// 按住哪个修饰键时临时穿透鼠标点击。
+    @Published var passthroughModifier: PassthroughModifier {
+        didSet { defaults.set(passthroughModifier.rawValue, forKey: Keys.passthroughModifier) }
+    }
+    /// 默认打开的音乐软件 bundleID（空字符串 = 自动优先上次播放 / 已安装常用播放器）。
+    @Published var preferredMusicApp: String {
+        didSet { defaults.set(preferredMusicApp, forKey: Keys.preferredMusicApp) }
+    }
+    /// 本地 MCP 助手接口开关（默认关闭，开启后仅监听 127.0.0.1）。
+    @Published var mcpEnabled: Bool {
+        didSet { defaults.set(mcpEnabled, forKey: Keys.mcpEnabled) }
+    }
+    /// 本地 MCP HTTP 端口（默认 18421）。
+    @Published var mcpPort: Int {
+        didSet { defaults.set(mcpPort, forKey: Keys.mcpPort) }
+    }
     @Published var collapsedLyricsPlacement: CollapsedLyricsPlacement {
         didSet {
             defaults.set(collapsedLyricsPlacement.rawValue, forKey: Keys.collapsedLyricsPlacement)
@@ -494,6 +560,14 @@ final class Preferences: ObservableObject {
         static let leaveDelay = "leaveDelay"
         static let hideFromCapture = "hideFromCapture"
         static let toggleHotKey = "toggleHotKey"
+        static let minimalHotKey = "minimalHotKey"
+        static let clickToExpand = "clickToExpand"
+        static let minimalHoverExpand = "minimalHoverExpand"
+        static let mousePassthrough = "mousePassthrough"
+        static let passthroughModifier = "passthroughModifier"
+        static let preferredMusicApp = "preferredMusicApp"
+        static let mcpEnabled = "mcpEnabled"
+        static let mcpPort = "mcpPort"
         static let showCollapsedLyrics = "showCollapsedLyrics"
         static let collapsedLyricsPlacement = "collapsedLyricsPlacement"
         static let lastCollapsedLyricsPlacement = "lastCollapsedLyricsPlacement"
@@ -572,6 +646,15 @@ final class Preferences: ObservableObject {
         leaveDelay = defaults.object(forKey: Keys.leaveDelay) as? Double ?? Layout.leaveDelay
         hideFromCapture = defaults.object(forKey: Keys.hideFromCapture) as? Bool ?? false
         toggleHotKey = IslandHotKey(rawValue: defaults.string(forKey: Keys.toggleHotKey) ?? "") ?? .optionSpace
+        minimalHotKey = IslandHotKey(rawValue: defaults.string(forKey: Keys.minimalHotKey) ?? "") ?? .off
+        clickToExpand = defaults.object(forKey: Keys.clickToExpand) as? Bool ?? false
+        minimalHoverExpand = defaults.object(forKey: Keys.minimalHoverExpand) as? Bool ?? true
+        mousePassthrough = defaults.object(forKey: Keys.mousePassthrough) as? Bool ?? false
+        passthroughModifier = PassthroughModifier(rawValue: defaults.string(forKey: Keys.passthroughModifier) ?? "") ?? .option
+        preferredMusicApp = defaults.string(forKey: Keys.preferredMusicApp) ?? ""
+        mcpEnabled = defaults.object(forKey: Keys.mcpEnabled) as? Bool ?? false
+        let savedPort = defaults.object(forKey: Keys.mcpPort) as? Int ?? MCPServer.defaultPort
+        mcpPort = MCPServer.clampPort(savedPort)
         let initialPlacement: CollapsedLyricsPlacement
         if let savedPlacement = defaults.string(forKey: Keys.collapsedLyricsPlacement).flatMap(CollapsedLyricsPlacement.init(rawValue:)) {
             initialPlacement = savedPlacement

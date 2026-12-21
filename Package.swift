@@ -67,6 +67,9 @@ let package = Package(
                 .linkedFramework("AudioToolbox"),
                 .linkedFramework("Carbon"),
                 .linkedFramework("JavaScriptCore"),
+                .linkedFramework("Vision"),
+                .linkedFramework("PDFKit"),
+                .linkedFramework("ImageIO"),
                 .linkedLibrary("sqlite3"),
                 // 把 Info.plist 嵌进可执行文件：直接 `swift run` 时也有 LSUIElement 和自动化权限说明。
                 .unsafeFlags([

@@ -32,6 +32,8 @@ final class HealthService: ObservableObject {
     @Published var lunchRest: Bool { didSet { save("lunchRest", lunchRest) } }
     @Published var lunchStart: Int { didSet { save("lunchStart", lunchStart) } }
     @Published var lunchEnd: Int { didSet { save("lunchEnd", lunchEnd) } }
+    /// 岛上弹出喝水或久坐提醒时是否同时播放轻提示音。
+    @Published var playSound: Bool { didSet { save("healthPlaySound", playSound) } }
 
     // MARK: 状态
 
@@ -72,6 +74,7 @@ final class HealthService: ObservableObject {
         lunchRest = bool("lunchRest", true)
         lunchStart = int("lunchStart", 720)
         lunchEnd = int("lunchEnd", 810)
+        playSound = bool("healthPlaySound", true)
         loadDay(DayKey.string(Date()))
         waterPending = bool("waterPending", false)
         sitPending = bool("sitPending", false)
@@ -206,12 +209,14 @@ final class HealthService: ObservableObject {
         if waterRemind && !waterPending && percent < 100 && now.timeIntervalSince(lastWaterReminder) >= TimeInterval(waterInterval * 60) {
             waterPending = true
             defaults.set(true, forKey: "waterPending")
+            if playSound { NSSound(named: "Tink")?.play() }
             onReminder?(.water)
         }
         // 专注阶段不打断，等专注结束再提醒。
         if sitRemind && !sitPending && !focusing() && now >= sitDue {
             sitPending = true
             defaults.set(true, forKey: "sitPending")
+            if playSound { NSSound(named: "Tink")?.play() }
             onReminder?(.sit)
         }
     }
