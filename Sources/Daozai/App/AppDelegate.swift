@@ -116,9 +116,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private func installStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = item.button {
-            let image = NSImage(systemSymbolName: "capsule.fill", accessibilityDescription: "岛仔")
-            image?.isTemplate = true
-            button.image = image
+            button.image = MenuBarLogo.image()
+            button.image?.isTemplate = false
+            button.imageScaling = .scaleProportionallyDown
             button.toolTip = "岛仔"
         }
 
