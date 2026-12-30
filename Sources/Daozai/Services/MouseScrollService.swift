@@ -153,6 +153,12 @@ final class MouseScrollService {
 
         let shouldSmoothVertical = config.smooth && config.disableSmooth != .vertical && config.disableSmooth != .always
         let shouldSmoothHorizontal = config.smooth && config.disableSmooth != .horizontal && config.disableSmooth != .always
+        // 普通机械鼠标上报的是离散的 line delta。拆成多个合成事件会被部分应用丢弃，
+        // 这类事件直接修改后放行，确保滚轮始终有响应。
+        guard event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0 || event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) != 0 || event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2) != 0 else {
+            mutate(event: event, vertical: vertical, horizontal: horizontal, config: config)
+            return Unmanaged.passUnretained(event)
+        }
         guard shouldSmoothVertical || shouldSmoothHorizontal else {
             mutate(event: event, vertical: vertical, horizontal: horizontal, config: config)
             return Unmanaged.passUnretained(event)
@@ -176,10 +182,10 @@ final class MouseScrollService {
     private func mutate(event: CGEvent, vertical: Double, horizontal: Double, config: Configuration) {
         let nextVertical = config.reverse ? -vertical : vertical
         let nextHorizontal = config.reverse ? -horizontal : horizontal
-        event.setDoubleValueField(.scrollWheelEventDeltaAxis1, value: nextVertical)
-        event.setDoubleValueField(.scrollWheelEventDeltaAxis2, value: nextHorizontal)
-        event.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: nextVertical)
-        event.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: nextHorizontal)
+        event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: Int64(nextVertical.rounded()))
+        event.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: Int64(nextHorizontal.rounded()))
+        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(nextVertical.rounded()))
+        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: Int64(nextHorizontal.rounded()))
         event.setIntegerValueField(.eventSourceUserData, value: marker)
     }
 
@@ -193,13 +199,13 @@ final class MouseScrollService {
             let eased = needsAcceleration ? progress * progress * (3 - 2 * progress) : progress
             let previous = Double(index - 1) / Double(frames)
             let previousEased = needsAcceleration ? previous * previous * (3 - 2 * previous) : previous
-            let nextVertical = vertical * (eased - previousEased)
-            let nextHorizontal = horizontal * (eased - previousEased)
+            let nextVertical = (vertical * eased).rounded() - (vertical * previousEased).rounded()
+            let nextHorizontal = (horizontal * eased).rounded() - (horizontal * previousEased).rounded()
             guard let copy = event.copy() else { continue }
-            copy.setDoubleValueField(.scrollWheelEventDeltaAxis1, value: nextVertical)
-            copy.setDoubleValueField(.scrollWheelEventDeltaAxis2, value: nextHorizontal)
-            copy.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: nextVertical)
-            copy.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: nextHorizontal)
+            copy.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: Int64(nextVertical))
+            copy.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: Int64(nextHorizontal))
+            copy.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(nextVertical))
+            copy.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: Int64(nextHorizontal))
             copy.setIntegerValueField(.eventSourceUserData, value: marker)
             let delay = interval * Double(index - 1)
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
