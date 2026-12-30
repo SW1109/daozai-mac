@@ -724,7 +724,7 @@ struct MouseScrollSettings: View {
             SettingsSection("鼠标滚动") {
                 SettingToggle(
                     "启用 iScroll 风格滚动",
-                    detail: "接管系统滚轮事件，在网页、文档和列表里提供更细腻的平滑滚动。需要在系统设置里允许岛仔使用辅助功能。",
+                    detail: "只调整普通鼠标滚轮的幅度，沿用 macOS 原生滚动节奏。需要在系统设置里允许岛仔使用辅助功能。",
                     isOn: $prefs.mouseScrollEnabled
                 )
                 SettingsDivider()
@@ -750,29 +750,15 @@ struct MouseScrollSettings: View {
                 }
             }
 
-            SettingsSection("平滑滚动") {
-                SettingToggle("平滑滚动", detail: "以下设置会影响平滑滚动效果", isOn: $prefs.mouseScrollSmooth, enabled: prefs.mouseScrollEnabled)
+            SettingsSection("滚动手感") {
+                SettingsHint("使用 macOS 原生滚动节奏，只调整幅度，不生成额外动画帧，避免光标闪动和滚动跳动。")
                 SettingsDivider()
-                MouseScrollSliderRow(title: "动画时长", value: $prefs.mouseScrollAnimationDuration, range: 0.1...1.0, display: { String(format: "%.1f", $0 * 10) }, enabled: prefs.mouseScrollEnabled && prefs.mouseScrollSmooth)
-                MouseScrollSliderRow(title: "速度增益", value: $prefs.mouseScrollSpeedGain, range: 1...10, display: { String(format: "%.0f", $0) }, enabled: prefs.mouseScrollEnabled)
-                MouseScrollSliderRow(title: "单次步长", value: $prefs.mouseScrollStep, range: 5...100, display: { String(format: "%.0f", $0) }, enabled: prefs.mouseScrollEnabled)
+                MouseScrollSliderRow(title: "速度增益", value: $prefs.mouseScrollSpeedGain, range: 2...7, display: { String(format: "%.0f", $0) }, enabled: prefs.mouseScrollEnabled)
+                MouseScrollSliderRow(title: "单次步长", value: $prefs.mouseScrollStep, range: 10...60, display: { String(format: "%.0f", $0) }, enabled: prefs.mouseScrollEnabled)
             }
 
             SettingsSection("方向与例外") {
                 SettingToggle("反向滚动", detail: "把鼠标滚轮方向反过来，触控板不受影响", isOn: $prefs.mouseScrollReverse, enabled: prefs.mouseScrollEnabled)
-                SettingsDivider()
-                SettingsRow("平滑禁用") {
-                    Picker("", selection: $prefs.mouseScrollDisableSmooth) {
-                        ForEach(MouseScrollAxis.allCases) { axis in
-                            Text(axis.title).tag(axis)
-                        }
-                    }
-                    .labelsHidden()
-                    .fixedSize()
-                    .disabled(!prefs.mouseScrollEnabled)
-                }
-                SettingsDivider()
-                SettingToggle("加速滚动", detail: "滚动距离较大时使用更快的起步和收尾曲线", isOn: $prefs.mouseScrollAcceleration, enabled: prefs.mouseScrollEnabled && prefs.mouseScrollSmooth)
             }
 
             SettingsHint("只处理鼠标滚轮事件，不改变触控板手势。关闭开关后立即恢复系统滚动。", color: SettingsPalette.hint)

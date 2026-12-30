@@ -445,13 +445,34 @@ final class Preferences: ObservableObject {
     }
     /// 动画时长，单位为秒。设置页显示为 iScroll 风格的 0.1 倍数。
     @Published var mouseScrollAnimationDuration: Double {
-        didSet { defaults.set(mouseScrollAnimationDuration, forKey: Keys.mouseScrollAnimationDuration) }
+        didSet {
+            let clamped = min(max(mouseScrollAnimationDuration, 0.15), 0.6)
+            if clamped != mouseScrollAnimationDuration {
+                mouseScrollAnimationDuration = clamped
+            } else {
+                defaults.set(mouseScrollAnimationDuration, forKey: Keys.mouseScrollAnimationDuration)
+            }
+        }
     }
     @Published var mouseScrollSpeedGain: Double {
-        didSet { defaults.set(mouseScrollSpeedGain, forKey: Keys.mouseScrollSpeedGain) }
+        didSet {
+            let clamped = min(max(mouseScrollSpeedGain, 2), 7)
+            if clamped != mouseScrollSpeedGain {
+                mouseScrollSpeedGain = clamped
+            } else {
+                defaults.set(mouseScrollSpeedGain, forKey: Keys.mouseScrollSpeedGain)
+            }
+        }
     }
     @Published var mouseScrollStep: Double {
-        didSet { defaults.set(mouseScrollStep, forKey: Keys.mouseScrollStep) }
+        didSet {
+            let clamped = min(max(mouseScrollStep, 10), 60)
+            if clamped != mouseScrollStep {
+                mouseScrollStep = clamped
+            } else {
+                defaults.set(mouseScrollStep, forKey: Keys.mouseScrollStep)
+            }
+        }
     }
     @Published var mouseScrollReverse: Bool {
         didSet { defaults.set(mouseScrollReverse, forKey: Keys.mouseScrollReverse) }
@@ -706,9 +727,9 @@ final class Preferences: ObservableObject {
         passthroughModifier = PassthroughModifier(rawValue: defaults.string(forKey: Keys.passthroughModifier) ?? "") ?? .option
         mouseScrollEnabled = defaults.object(forKey: Keys.mouseScrollEnabled) as? Bool ?? false
         mouseScrollSmooth = defaults.object(forKey: Keys.mouseScrollSmooth) as? Bool ?? true
-        mouseScrollAnimationDuration = min(max(defaults.object(forKey: Keys.mouseScrollAnimationDuration) as? Double ?? 0.39, 0.1), 1.0)
-        mouseScrollSpeedGain = min(max(defaults.object(forKey: Keys.mouseScrollSpeedGain) as? Double ?? 5, 1), 10)
-        mouseScrollStep = min(max(defaults.object(forKey: Keys.mouseScrollStep) as? Double ?? 35, 5), 100)
+        mouseScrollAnimationDuration = min(max(defaults.object(forKey: Keys.mouseScrollAnimationDuration) as? Double ?? 0.39, 0.15), 0.6)
+        mouseScrollSpeedGain = min(max(defaults.object(forKey: Keys.mouseScrollSpeedGain) as? Double ?? 5, 2), 7)
+        mouseScrollStep = min(max(defaults.object(forKey: Keys.mouseScrollStep) as? Double ?? 35, 10), 60)
         mouseScrollReverse = defaults.object(forKey: Keys.mouseScrollReverse) as? Bool ?? false
         mouseScrollDisableSmooth = MouseScrollAxis(rawValue: defaults.string(forKey: Keys.mouseScrollDisableSmooth) ?? "") ?? .never
         mouseScrollAcceleration = defaults.object(forKey: Keys.mouseScrollAcceleration) as? Bool ?? false

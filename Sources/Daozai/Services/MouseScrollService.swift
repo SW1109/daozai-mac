@@ -22,7 +22,6 @@ final class MouseScrollService {
     private var runLoopSource: CFRunLoopSource?
     private var permissionTimer: Timer?
     private var preferencesCancellable: AnyCancellable?
-    private let marker: Int64 = 0x44415A4F49534352
 
     var hasAccessibilityPermission: Bool {
         AXIsProcessTrusted()
@@ -138,11 +137,13 @@ final class MouseScrollService {
 
     private func handle(proxy: CGEventTapProxy, type: CGEventType, event: CGEvent) -> Unmanaged<CGEvent>? {
         guard type == .scrollWheel else { return Unmanaged.passUnretained(event) }
-        if event.getIntegerValueField(.eventSourceUserData) == marker {
-            return Unmanaged.passUnretained(event)
-        }
         let config = currentConfiguration()
         guard config.enabled else { return Unmanaged.passUnretained(event) }
+        // 连续滚动事件主要来自触控板和 Magic Mouse。这个模块只处理离散的普通鼠标滚轮，
+        // 避免改变系统已经调好的触控板惯性与指针体验。
+        guard event.getIntegerValueField(.scrollWheelEventIsContinuous) == 0 else {
+            return Unmanaged.passUnretained(event)
+        }
         if event.getIntegerValueField(.scrollWheelEventMomentumPhase) != 0 {
             return Unmanaged.passUnretained(event)
         }
@@ -151,68 +152,27 @@ final class MouseScrollService {
         let horizontal = event.getDoubleValueField(.scrollWheelEventDeltaAxis2)
         guard vertical != 0 || horizontal != 0 else { return Unmanaged.passUnretained(event) }
 
-        let shouldSmoothVertical = config.smooth && config.disableSmooth != .vertical && config.disableSmooth != .always
-        let shouldSmoothHorizontal = config.smooth && config.disableSmooth != .horizontal && config.disableSmooth != .always
-        // 普通机械鼠标上报的是离散的 line delta。拆成多个合成事件会被部分应用丢弃，
-        // 这类事件直接修改后放行，确保滚轮始终有响应。
-        guard event.getIntegerValueField(.scrollWheelEventIsContinuous) != 0 || event.getIntegerValueField(.scrollWheelEventPointDeltaAxis1) != 0 || event.getIntegerValueField(.scrollWheelEventPointDeltaAxis2) != 0 else {
-            mutate(event: event, vertical: vertical, horizontal: horizontal, config: config)
-            return Unmanaged.passUnretained(event)
-        }
-        guard shouldSmoothVertical || shouldSmoothHorizontal else {
-            mutate(event: event, vertical: vertical, horizontal: horizontal, config: config)
-            return Unmanaged.passUnretained(event)
-        }
-
-        let frames = max(2, min(14, Int((config.duration * 30).rounded())))
-        let verticalTarget = shouldSmoothVertical ? scaled(vertical, config: config) : vertical
-        let horizontalTarget = shouldSmoothHorizontal ? scaled(horizontal, config: config) : horizontal
-        postInterpolatedCopies(of: event, vertical: verticalTarget, horizontal: horizontalTarget, frames: frames, config: config)
-        return nil
+        // 不重复投递合成滚轮事件。macOS 原生已经负责高精度滚动的惯性与节奏，
+        // 这里只修改当前事件的方向和幅度，再立即放行，避免光标频闪、位置跳动和滚动眩晕。
+        mutate(event: event, vertical: vertical, horizontal: horizontal, config: config)
+        return Unmanaged.passUnretained(event)
     }
 
     private func scaled(_ value: Double, config: Configuration) -> Double {
-        let gain = max(0.2, config.speedGain / 5.0)
-        let step = max(1, config.step / 35.0)
+        let gain = 0.8 + ((config.speedGain - 2) / 5.0) * 0.4
+        let step = 0.8 + ((config.step - 10) / 50.0) * 0.4
         var result = value * gain * step
         if config.reverse { result *= -1 }
         return result
     }
 
     private func mutate(event: CGEvent, vertical: Double, horizontal: Double, config: Configuration) {
-        let nextVertical = config.reverse ? -vertical : vertical
-        let nextHorizontal = config.reverse ? -horizontal : horizontal
-        event.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: Int64(nextVertical.rounded()))
-        event.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: Int64(nextHorizontal.rounded()))
-        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(nextVertical.rounded()))
-        event.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: Int64(nextHorizontal.rounded()))
-        event.setIntegerValueField(.eventSourceUserData, value: marker)
+        let nextVertical = scaled(vertical, config: config)
+        let nextHorizontal = scaled(horizontal, config: config)
+        event.setDoubleValueField(.scrollWheelEventDeltaAxis1, value: nextVertical)
+        event.setDoubleValueField(.scrollWheelEventDeltaAxis2, value: nextHorizontal)
+        event.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: nextVertical)
+        event.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: nextHorizontal)
     }
 
-    private func postInterpolatedCopies(of event: CGEvent, vertical: Double, horizontal: Double, frames: Int, config: Configuration) {
-        let interval = max(0.004, config.duration / Double(frames))
-        let sourceVertical = event.getDoubleValueField(.scrollWheelEventDeltaAxis1)
-        let sourceHorizontal = event.getDoubleValueField(.scrollWheelEventDeltaAxis2)
-        let needsAcceleration = config.acceleration
-        for index in 1...frames {
-            let progress = Double(index) / Double(frames)
-            let eased = needsAcceleration ? progress * progress * (3 - 2 * progress) : progress
-            let previous = Double(index - 1) / Double(frames)
-            let previousEased = needsAcceleration ? previous * previous * (3 - 2 * previous) : previous
-            let nextVertical = (vertical * eased).rounded() - (vertical * previousEased).rounded()
-            let nextHorizontal = (horizontal * eased).rounded() - (horizontal * previousEased).rounded()
-            guard let copy = event.copy() else { continue }
-            copy.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: Int64(nextVertical))
-            copy.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: Int64(nextHorizontal))
-            copy.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(nextVertical))
-            copy.setIntegerValueField(.scrollWheelEventPointDeltaAxis2, value: Int64(nextHorizontal))
-            copy.setIntegerValueField(.eventSourceUserData, value: marker)
-            let delay = interval * Double(index - 1)
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                copy.post(tap: .cgSessionEventTap)
-            }
-        }
-        _ = sourceVertical
-        _ = sourceHorizontal
-    }
 }
