@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
     private var openSettingsObserver: NSObjectProtocol?
     private var anotherLaunchObserver: NSObjectProtocol?
     private var signalSources: [DispatchSourceSignal] = []
+    private var mouseScrollService: MouseScrollService?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let model = IslandModel()
@@ -26,6 +27,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         let controller = IslandWindowController(model: model)
         controller.start()
         island = controller
+        let mouseScrollService = MouseScrollService()
+        mouseScrollService.bind(to: model.prefs)
+        self.mouseScrollService = mouseScrollService
         installStatusItem()
         installMainMenu()
         installSignalHandlers()
@@ -50,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
 
     func applicationWillTerminate(_ notification: Notification) {
         island?.stop()
+        mouseScrollService?.stop()
         model?.stop()
         if let anotherLaunchObserver {
             DistributedNotificationCenter.default().removeObserver(anotherLaunchObserver)

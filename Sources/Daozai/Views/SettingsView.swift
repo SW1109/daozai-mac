@@ -6,13 +6,13 @@ import SwiftUI
 final class SettingsNavigation: ObservableObject {
     enum Tab: String, Hashable, CaseIterable, Identifiable {
         case general, appearance, position, pages
-        case music, focus, todo, shelf, messages, mail, agenda, codes, quota, weather, performance, devices
+        case music, focus, todo, shelf, messages, mail, agenda, codes, quota, weather, performance, devices, scroll
         case about
 
         var id: String { rawValue }
 
         static let island: [Tab] = [.general, .appearance, .position, .pages]
-        static let features: [Tab] = [.music, .focus, .todo, .shelf, .messages, .mail, .agenda, .codes, .quota, .weather, .performance, .devices]
+        static let features: [Tab] = [.music, .focus, .todo, .shelf, .messages, .mail, .agenda, .codes, .quota, .weather, .performance, .devices, .scroll]
 
         var title: String {
             switch self {
@@ -32,6 +32,7 @@ final class SettingsNavigation: ObservableObject {
             case .weather: return "天气"
             case .performance: return "系统性能"
             case .devices: return "无线设备"
+            case .scroll: return "鼠标滚动"
             case .about: return "关于"
             }
         }
@@ -54,6 +55,7 @@ final class SettingsNavigation: ObservableObject {
             case .weather: return "cloud.sun.fill"
             case .performance: return "waveform.path.ecg"
             case .devices: return "headphones"
+            case .scroll: return "arrow.up.and.down.circle.fill"
             case .about: return "info"
             }
         }
@@ -77,6 +79,7 @@ final class SettingsNavigation: ObservableObject {
             case .weather: return Color(hex: 0x4C9BE8)
             case .performance: return Color(hex: 0x207C80)
             case .devices: return Color(hex: 0x2F7DF6)
+            case .scroll: return Color(hex: 0x6B6EF6)
             case .about: return Color(hex: 0x777B85)
             }
         }
@@ -121,6 +124,7 @@ final class SettingsNavigation: ObservableObject {
             case .weather: return "实况与七日预报"
             case .performance: return "查看硬件负载和实时吞吐量"
             case .devices: return "蓝牙耳机、键盘、鼠标的电量"
+            case .scroll: return "平滑、反向与加速鼠标滚动"
             default: return ""
             }
         }
@@ -161,6 +165,7 @@ final class SettingsNavigation: ObservableObject {
         SearchEntry(id: "weather", title: "天气城市与和风密钥", subtitle: "天气", keywords: ["天气", "城市", "定位", "和风", "预报"], tab: .weather),
         SearchEntry(id: "perf", title: "处理器、内存、GPU 与网速", subtitle: "系统性能", keywords: ["性能", "cpu", "gpu", "显卡", "显存", "内存", "网速"], tab: .performance),
         SearchEntry(id: "devices", title: "蓝牙耳机与接收器电量", subtitle: "无线设备", keywords: ["蓝牙", "耳机", "罗技", "接收器", "鼠标", "键盘", "电量"], tab: .devices),
+        SearchEntry(id: "scroll", title: "鼠标滚动与平滑效果", subtitle: "鼠标滚动", keywords: ["鼠标", "滚轮", "滚动", "平滑", "反向", "加速", "iscroll"], tab: .scroll),
         SearchEntry(id: "about", title: "版本与检查更新", subtitle: "关于", keywords: ["关于", "版本", "更新", "github"], tab: .about),
     ]
 
@@ -337,6 +342,8 @@ struct SettingsView: View {
             PerformanceSettings(prefs: model.prefs, model: model)
         case .devices:
             DeviceSettings(prefs: model.prefs, bluetooth: model.bluetooth, model: model)
+        case .scroll:
+            MouseScrollSettings(prefs: model.prefs, model: model)
         case .about:
             AboutSettings(updater: model.updater)
         }
@@ -700,6 +707,98 @@ struct GeneralSettings: View {
             }
 
             MCPSettingsSection(prefs: prefs, mcp: model.mcp)
+        }
+    }
+}
+
+// MARK: - 鼠标滚动
+
+struct MouseScrollSettings: View {
+    @ObservedObject var prefs: Preferences
+    let model: IslandModel
+
+    private var permissionGranted: Bool { AXIsProcessTrusted() }
+
+    var body: some View {
+        SettingsStack {
+            SettingsSection("鼠标滚动") {
+                SettingToggle(
+                    "启用 iScroll 风格滚动",
+                    detail: "接管系统滚轮事件，在网页、文档和列表里提供更细腻的平滑滚动。需要在系统设置里允许岛仔使用辅助功能。",
+                    isOn: $prefs.mouseScrollEnabled
+                )
+                SettingsDivider()
+                SettingsRow("辅助功能权限") {
+                    HStack(spacing: 8) {
+                        Image(systemName: permissionGranted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                            .foregroundStyle(permissionGranted ? SettingsPalette.green : SettingsPalette.warning)
+                        Text(permissionGranted ? "已允许" : "尚未允许")
+                            .font(.system(size: 12))
+                            .foregroundStyle(permissionGranted ? SettingsPalette.secondary : SettingsPalette.warning)
+                        Spacer()
+                        if !permissionGranted {
+                            Button("打开系统设置…") {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                                    NSWorkspace.shared.open(url)
+                                }
+                            }
+                        }
+                    }
+                }
+                if prefs.mouseScrollEnabled && !permissionGranted {
+                    SettingsHint("权限打开后，关闭再重新打开一次上面的开关即可开始接管滚轮。", color: SettingsPalette.warning)
+                }
+            }
+
+            SettingsSection("平滑滚动") {
+                SettingToggle("平滑滚动", detail: "以下设置会影响平滑滚动效果", isOn: $prefs.mouseScrollSmooth, enabled: prefs.mouseScrollEnabled)
+                SettingsDivider()
+                MouseScrollSliderRow(title: "动画时长", value: $prefs.mouseScrollAnimationDuration, range: 0.1...1.0, display: { String(format: "%.1f", $0 * 10) }, enabled: prefs.mouseScrollEnabled && prefs.mouseScrollSmooth)
+                MouseScrollSliderRow(title: "速度增益", value: $prefs.mouseScrollSpeedGain, range: 1...10, display: { String(format: "%.0f", $0) }, enabled: prefs.mouseScrollEnabled)
+                MouseScrollSliderRow(title: "单次步长", value: $prefs.mouseScrollStep, range: 5...100, display: { String(format: "%.0f", $0) }, enabled: prefs.mouseScrollEnabled)
+            }
+
+            SettingsSection("方向与例外") {
+                SettingToggle("反向滚动", detail: "把鼠标滚轮方向反过来，触控板不受影响", isOn: $prefs.mouseScrollReverse, enabled: prefs.mouseScrollEnabled)
+                SettingsDivider()
+                SettingsRow("平滑禁用") {
+                    Picker("", selection: $prefs.mouseScrollDisableSmooth) {
+                        ForEach(MouseScrollAxis.allCases) { axis in
+                            Text(axis.title).tag(axis)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .disabled(!prefs.mouseScrollEnabled)
+                }
+                SettingsDivider()
+                SettingToggle("加速滚动", detail: "滚动距离较大时使用更快的起步和收尾曲线", isOn: $prefs.mouseScrollAcceleration, enabled: prefs.mouseScrollEnabled && prefs.mouseScrollSmooth)
+            }
+
+            SettingsHint("只处理鼠标滚轮事件，不改变触控板手势。关闭开关后立即恢复系统滚动。", color: SettingsPalette.hint)
+        }
+    }
+}
+
+private struct MouseScrollSliderRow: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let display: (Double) -> String
+    let enabled: Bool
+
+    var body: some View {
+        SettingsRow(title) {
+            HStack(spacing: 10) {
+                Slider(value: $value, in: range)
+                    .disabled(!enabled)
+                Text(display(value))
+                    .font(.system(size: 12))
+                    .monospacedDigit()
+                    .foregroundStyle(SettingsPalette.secondary)
+                    .frame(width: 42, alignment: .trailing)
+            }
+            .opacity(enabled ? 1 : 0.45)
         }
     }
 }

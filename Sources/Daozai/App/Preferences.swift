@@ -56,6 +56,25 @@ enum PassthroughModifier: String, CaseIterable, Identifiable {
     }
 }
 
+/// iScroll 风格的全局鼠标滚动设置。默认关闭，不改变系统原有滚动行为。
+enum MouseScrollAxis: String, CaseIterable, Identifiable {
+    case never
+    case vertical
+    case horizontal
+    case always
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .never: return "暂无"
+        case .vertical: return "纵向滚动"
+        case .horizontal: return "横向滚动"
+        case .always: return "全部滚动"
+        }
+    }
+}
+
 /// 岛体外观皮肤：6 款零重合精选材质（2×3 网格展示；旧版已移除皮肤自动平滑迁移，不丢失配置）。
 enum IslandSkin: String, CaseIterable, Identifiable {
     case liquidGlass
@@ -417,6 +436,32 @@ final class Preferences: ObservableObject {
     @Published var passthroughModifier: PassthroughModifier {
         didSet { defaults.set(passthroughModifier.rawValue, forKey: Keys.passthroughModifier) }
     }
+    /// 全局鼠标滚动增强。需要辅助功能权限，默认关闭。
+    @Published var mouseScrollEnabled: Bool {
+        didSet { defaults.set(mouseScrollEnabled, forKey: Keys.mouseScrollEnabled) }
+    }
+    @Published var mouseScrollSmooth: Bool {
+        didSet { defaults.set(mouseScrollSmooth, forKey: Keys.mouseScrollSmooth) }
+    }
+    /// 动画时长，单位为秒。设置页显示为 iScroll 风格的 0.1 倍数。
+    @Published var mouseScrollAnimationDuration: Double {
+        didSet { defaults.set(mouseScrollAnimationDuration, forKey: Keys.mouseScrollAnimationDuration) }
+    }
+    @Published var mouseScrollSpeedGain: Double {
+        didSet { defaults.set(mouseScrollSpeedGain, forKey: Keys.mouseScrollSpeedGain) }
+    }
+    @Published var mouseScrollStep: Double {
+        didSet { defaults.set(mouseScrollStep, forKey: Keys.mouseScrollStep) }
+    }
+    @Published var mouseScrollReverse: Bool {
+        didSet { defaults.set(mouseScrollReverse, forKey: Keys.mouseScrollReverse) }
+    }
+    @Published var mouseScrollDisableSmooth: MouseScrollAxis {
+        didSet { defaults.set(mouseScrollDisableSmooth.rawValue, forKey: Keys.mouseScrollDisableSmooth) }
+    }
+    @Published var mouseScrollAcceleration: Bool {
+        didSet { defaults.set(mouseScrollAcceleration, forKey: Keys.mouseScrollAcceleration) }
+    }
     /// 默认打开的音乐软件 bundleID（空字符串 = 自动优先上次播放 / 已安装常用播放器）。
     @Published var preferredMusicApp: String {
         didSet { defaults.set(preferredMusicApp, forKey: Keys.preferredMusicApp) }
@@ -565,6 +610,14 @@ final class Preferences: ObservableObject {
         static let minimalHoverExpand = "minimalHoverExpand"
         static let mousePassthrough = "mousePassthrough"
         static let passthroughModifier = "passthroughModifier"
+        static let mouseScrollEnabled = "mouseScrollEnabled"
+        static let mouseScrollSmooth = "mouseScrollSmooth"
+        static let mouseScrollAnimationDuration = "mouseScrollAnimationDuration"
+        static let mouseScrollSpeedGain = "mouseScrollSpeedGain"
+        static let mouseScrollStep = "mouseScrollStep"
+        static let mouseScrollReverse = "mouseScrollReverse"
+        static let mouseScrollDisableSmooth = "mouseScrollDisableSmooth"
+        static let mouseScrollAcceleration = "mouseScrollAcceleration"
         static let preferredMusicApp = "preferredMusicApp"
         static let mcpEnabled = "mcpEnabled"
         static let mcpPort = "mcpPort"
@@ -651,6 +704,14 @@ final class Preferences: ObservableObject {
         minimalHoverExpand = defaults.object(forKey: Keys.minimalHoverExpand) as? Bool ?? true
         mousePassthrough = defaults.object(forKey: Keys.mousePassthrough) as? Bool ?? false
         passthroughModifier = PassthroughModifier(rawValue: defaults.string(forKey: Keys.passthroughModifier) ?? "") ?? .option
+        mouseScrollEnabled = defaults.object(forKey: Keys.mouseScrollEnabled) as? Bool ?? false
+        mouseScrollSmooth = defaults.object(forKey: Keys.mouseScrollSmooth) as? Bool ?? true
+        mouseScrollAnimationDuration = min(max(defaults.object(forKey: Keys.mouseScrollAnimationDuration) as? Double ?? 0.39, 0.1), 1.0)
+        mouseScrollSpeedGain = min(max(defaults.object(forKey: Keys.mouseScrollSpeedGain) as? Double ?? 5, 1), 10)
+        mouseScrollStep = min(max(defaults.object(forKey: Keys.mouseScrollStep) as? Double ?? 35, 5), 100)
+        mouseScrollReverse = defaults.object(forKey: Keys.mouseScrollReverse) as? Bool ?? false
+        mouseScrollDisableSmooth = MouseScrollAxis(rawValue: defaults.string(forKey: Keys.mouseScrollDisableSmooth) ?? "") ?? .never
+        mouseScrollAcceleration = defaults.object(forKey: Keys.mouseScrollAcceleration) as? Bool ?? false
         preferredMusicApp = defaults.string(forKey: Keys.preferredMusicApp) ?? ""
         mcpEnabled = defaults.object(forKey: Keys.mcpEnabled) as? Bool ?? false
         let savedPort = defaults.object(forKey: Keys.mcpPort) as? Int ?? MCPServer.defaultPort
