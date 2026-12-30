@@ -20,6 +20,7 @@ final class MouseScrollService {
     private var configuration = Configuration()
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
+    private var permissionTimer: Timer?
     private var preferencesCancellable: AnyCancellable?
     private let marker: Int64 = 0x44415A4F49534352
 
@@ -82,8 +83,18 @@ final class MouseScrollService {
                 kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true
             ] as CFDictionary)
             removeTap()
+            permissionTimer?.invalidate()
+            permissionTimer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
+                guard let self, self.currentConfiguration().enabled, self.hasAccessibilityPermission else { return }
+                self.refreshTap()
+            }
+            if let permissionTimer {
+                RunLoop.main.add(permissionTimer, forMode: .common)
+            }
             return
         }
+        permissionTimer?.invalidate()
+        permissionTimer = nil
         guard eventTap == nil else {
             CGEvent.tapEnable(tap: eventTap!, enable: true)
             return
@@ -107,6 +118,8 @@ final class MouseScrollService {
     }
 
     private func removeTap() {
+        permissionTimer?.invalidate()
+        permissionTimer = nil
         if let eventTap {
             CGEvent.tapEnable(tap: eventTap, enable: false)
         }
