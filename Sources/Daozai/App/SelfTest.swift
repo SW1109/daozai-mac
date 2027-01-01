@@ -534,6 +534,22 @@ enum SelfTest {
             check("全屏和普通窗口避让独立保存", !savedAvoidance.hideInFullscreen && savedAvoidance.avoidOverlappingWindows)
             prefs.islandOutline = .notch
             check("保留已保存的岛体形状", Preferences(defaults: testDefaults).islandOutline == .notch)
+            prefs.pillTopInsetOffset = 1.5
+            prefs.pillWidthOffset = 12
+            prefs.pillHeightOffset = -1
+            prefs.pillHideWhenIdle = false
+            let savedPill = Preferences(defaults: testDefaults)
+            check("药丸屏微调参数独立保存", savedPill.pillTopInsetOffset == 1.5 && savedPill.pillWidthOffset == 12 && savedPill.pillHeightOffset == -1 && !savedPill.pillHideWhenIdle)
+            check("挖孔类型识别：刘海 >= 120pt、药丸 30..<120pt、无挖孔 <= 30pt",
+                  ScreenLocator.cutoutKind(safeTop: 38, gapWidth: 185) == .notch
+                    && ScreenLocator.cutoutKind(safeTop: 40, gapWidth: 59) == .pill
+                    && ScreenLocator.cutoutKind(safeTop: 0, gapWidth: 59) == .none
+                    && ScreenLocator.cutoutKind(safeTop: 40, gapWidth: 20) == .none)
+            let pillDefault = ScreenLocator.pillMetrics(safeTop: 40, gapWidth: 59)
+            check("药丸屏默认紧贴物理药丸（59×32.5pt，距顶 7.5pt）",
+                  pillDefault.size == CGSize(width: 59, height: 32.5) && pillDefault.topInset == 7.5)
+            let pillTuned = ScreenLocator.pillMetrics(safeTop: 40, gapWidth: 59, topInsetOffset: 0.5, widthOffset: 10, heightOffset: -1)
+            check("药丸屏微调计算准确", pillTuned.size == CGSize(width: 69, height: 31.5) && pillTuned.topInset == 8.0)
             check("默认启用全部 \(IslandPage.allCases.count) 个页面", prefs.enabledPages == IslandPage.allCases)
             prefs.movePage(.today, offset: -1)
             check("页面上移排序生效", prefs.orderedPages[prefs.orderedPages.count - 2] == .today)

@@ -59,7 +59,7 @@ enum FullscreenDetector {
                   abs(bounds.minY - screen.minY) < tolerance else { continue }
             let top = screen.maxY - bounds.maxY
             if abs(top) < tolerance { return .wholeScreen }
-            if top > 0 && top <= 44 { result = .belowTopEdge }
+            if top > 0 && top <= 52 { result = .belowTopEdge }
         }
         return result
     }

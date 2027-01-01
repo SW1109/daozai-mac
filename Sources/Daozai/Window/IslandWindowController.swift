@@ -107,7 +107,7 @@ final class IslandWindowController {
 
     private func oledTick() {
         // 展开、有提示、避让或鼠标在岛上时不动，回到收起静止再继续。
-        guard !model.showsAvoidanceHandle, model.prefs.oledShift, !model.geometry.hasNotch, !model.isOpen, model.peek == nil, panel.ignoresMouseEvents else { return }
+        guard !model.showsAvoidanceHandle, model.prefs.oledShift, !model.geometry.hasHardwareCutout, !model.isOpen, model.peek == nil, panel.ignoresMouseEvents else { return }
         oledStep += 1
         placePanel()
     }
@@ -144,7 +144,7 @@ final class IslandWindowController {
         let frame = panel.frame
         let band = model.geometry.notchSize.height
         let width = min(frame.width, Layout.openMinWidth * CGFloat(model.prefs.islandSizePercent) / 100)
-        let depth = band + 74
+        let depth = (model.dockMirrored ? 0 : model.geometry.topInset) + band + 74
         let area = CGRect(x: frame.midX - width / 2,
                           y: model.dockMirrored ? frame.minY : frame.maxY - depth,
                           width: width, height: depth)
@@ -164,13 +164,13 @@ final class IslandWindowController {
         guard !model.isMovingIsland else { return }
         let geometry = model.geometry
         let size = Layout.canvas
-        // 有刘海时永远对准刘海；外接屏的胶囊可以放到顶部偏左，避开右边的状态栏图标。
+        // 有刘海或药丸时永远对准硬件挖孔；无挖孔外接屏的胶囊可以放到顶部偏左，避开右边的状态栏图标。
         var centerX = geometry.screenFrame.midX
-        if !geometry.hasNotch && model.prefs.pillHorizontalPosition == .left {
+        if !geometry.hasHardwareCutout && model.prefs.pillHorizontalPosition == .left {
             centerX = geometry.screenFrame.minX + max(260, geometry.screenFrame.width * 0.24)
         }
-        // OLED 像素偏移：只用于外接屏的胶囊（刘海处挪动会和刘海错开），只左右挪。
-        if !geometry.hasNotch && model.prefs.oledShift {
+        // OLED 像素偏移：只用于无硬件挖孔的外接屏胶囊（硬件挖孔处挪动会露边），只左右挪。
+        if !geometry.hasHardwareCutout && model.prefs.oledShift {
             centerX += CGFloat(Self.oledOffset(oledStep))
         }
         let frame = CGRect(
@@ -531,7 +531,7 @@ final class IslandWindowController {
         }
         let m = model.metrics
         let left = frame.midX + m.centerOffsetX - m.shapeWidth / 2
-        let localY = model.dockMirrored ? (m.bodySize.height - (mouse.y - frame.minY)) : (frame.maxY - mouse.y)
+        let localY = model.dockMirrored ? (m.bodySize.height - (mouse.y - frame.minY)) : (frame.maxY - m.topInset - mouse.y)
         model.fluidPointer.update(CGPoint(x: mouse.x - left, y: localY))
     }
 
@@ -553,7 +553,7 @@ final class IslandWindowController {
         let m = model.metrics
         let point = event.locationInWindow
         let halfW = m.bodySize.width / 2
-        let topY = model.dockMirrored ? m.bodySize.height : Layout.canvas.height
+        let topY = model.dockMirrored ? m.bodySize.height : (Layout.canvas.height - m.topInset)
         let bottomY = model.dockMirrored ? 0 : topY - m.bodySize.height
         guard abs(point.x - (Layout.canvas.width / 2 + m.centerOffsetX)) <= halfW,
               point.y >= bottomY, point.y <= topY else { return false }

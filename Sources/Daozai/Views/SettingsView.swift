@@ -868,7 +868,7 @@ struct AppearanceSettings: View {
                     }
                 }
                 if prefs.skin.isLight {
-                    SettingsHint("有刘海的屏幕上，刘海本身是黑色的，浅色皮肤会在岛中间留出一块黑。", color: SettingsPalette.hint)
+                    SettingsHint("有刘海或物理药丸的屏幕上，摄像头挖孔本身是黑色的，浅色皮肤会在岛中间留出一块黑。", color: SettingsPalette.hint)
                 }
                 SettingsDivider()
                 SettingToggle("放歌时透出封面主色", detail: prefs.skin.usesOwnAmbient ? "「\(prefs.skin.title)」本身就内置封面氛围融合，不受这个开关影响。" : "岛体左上角透出一点专辑封面的颜色，律动条也跟着变色，切歌时缓慢过渡。",
@@ -879,7 +879,7 @@ struct AppearanceSettings: View {
                 SettingsRow("岛体形状") {
                     SettingsSegmented(selection: $prefs.islandOutline, options: [(.notch, "刘海（顶部外翻）"), (.pill, "胶囊（四角圆润）")])
                 }
-                SettingsHint("「刘海」顶部两侧向外柔和过渡，像屏幕刘海融进顶边，这是画出来的样式，可以换掉。换成「胶囊」后四角都是圆的。刘海本身是黑色的硬件：在刘海屏上，挨着刘海、没有伸出翅膀的那一角会保持直角，不然刘海旁边会露出一小条菜单栏；外接屏上是完整的胶囊。")
+                SettingsHint("「刘海」顶部两侧向外柔和过渡，像屏幕刘海融进顶边；「胶囊」四角圆润。新款药丸屏会自动使用悬浮全圆角胶囊包裹物理药丸，展开时呈悬浮圆角卡片。")
             }
 
             SettingsSection("显示") {
@@ -1131,7 +1131,7 @@ struct PositionSettings: View {
                 if screenList.screens.count > 1 {
                     SettingsHint("展开后拖动左上角日期，松手时小岛会停靠到指针所在的显示器。")
                 }
-                if !model.geometry.hasNotch {
+                if !model.geometry.hasHardwareCutout {
                     SettingsRow("停靠边") {
                         SettingsSegmented(selection: $prefs.dockEdge, options: DockEdge.allCases.map { ($0, $0.title) })
                     }
@@ -1141,7 +1141,67 @@ struct PositionSettings: View {
                         }
                     }
                     SettingToggle("OLED 像素偏移", detail: "外接 OLED 显示器用：收起静止时胶囊每 45 秒左右挪 1 像素（最多 3 像素），减轻长时间显示留下的残影", isOn: $prefs.oledShift)
-                    SettingsHint("刘海屏上岛体始终对准刘海，停靠边固定在顶部。外接屏上是悬浮胶囊，可以贴顶部或底部；贴底部时注意别和 Dock 重叠。左右两侧停靠还没做。")
+                    SettingsHint("刘海屏与药丸屏上岛体始终对准摄像头挖孔，停靠边固定在顶部。外接屏上是悬浮胶囊，可以贴顶部或底部；贴底部时注意别和 Dock 重叠。左右两侧停靠还没做。")
+                } else if model.geometry.hasPill {
+                    SettingsDivider()
+                    SettingToggle("收起静止时完全隐身", detail: "无播放、未读和常驻组件时隐藏底面，零毛边贴合原生药丸且不与系统灵动岛重叠；关闭后可常驻显示并对照下方滑块微调",
+                                  isOn: $prefs.pillHideWhenIdle)
+                    SettingsRow("距顶微调") {
+                        HStack(spacing: 10) {
+                            Slider(value: Binding(
+                                get: { prefs.pillTopInsetOffset },
+                                set: { prefs.pillTopInsetOffset = ($0 * 2).rounded() / 2 }
+                            ), in: -6...8, step: 0.5)
+                            Text(String(format: "%+.1f pt", prefs.pillTopInsetOffset))
+                                .font(.system(size: 12))
+                                .monospacedDigit()
+                                .foregroundStyle(SettingsPalette.secondary)
+                                .frame(width: 58, alignment: .trailing)
+                        }
+                    }
+                    SettingsRow("药丸宽度微调") {
+                        HStack(spacing: 10) {
+                            Slider(value: Binding(
+                                get: { prefs.pillWidthOffset },
+                                set: { prefs.pillWidthOffset = ($0 * 2).rounded() / 2 }
+                            ), in: -10...60, step: 0.5)
+                            Text(String(format: "%+.1f pt", prefs.pillWidthOffset))
+                                .font(.system(size: 12))
+                                .monospacedDigit()
+                                .foregroundStyle(SettingsPalette.secondary)
+                                .frame(width: 58, alignment: .trailing)
+                        }
+                    }
+                    SettingsRow("药丸高度微调") {
+                        HStack(spacing: 10) {
+                            Slider(value: Binding(
+                                get: { prefs.pillHeightOffset },
+                                set: { prefs.pillHeightOffset = ($0 * 2).rounded() / 2 }
+                            ), in: -4...8, step: 0.5)
+                            Text(String(format: "%+.1f pt", prefs.pillHeightOffset))
+                                .font(.system(size: 12))
+                                .monospacedDigit()
+                                .foregroundStyle(SettingsPalette.secondary)
+                                .frame(width: 58, alignment: .trailing)
+                        }
+                    }
+                    HStack {
+                        Text(String(format: "当前悬浮药丸：%.1f × %.1f pt · 距顶 %.1f pt",
+                                    model.geometry.notchSize.width,
+                                    model.geometry.notchSize.height,
+                                    model.geometry.topInset))
+                            .font(.system(size: 11.5))
+                            .monospacedDigit()
+                            .foregroundStyle(SettingsPalette.secondary)
+                        Spacer()
+                        Button("恢复默认") {
+                            prefs.pillTopInsetOffset = 0
+                            prefs.pillWidthOffset = 0
+                            prefs.pillHeightOffset = 0
+                        }
+                        .disabled(prefs.pillTopInsetOffset == 0 && prefs.pillWidthOffset == 0 && prefs.pillHeightOffset == 0)
+                    }
+                    SettingsHint("已自动识别为药丸屏并默认紧贴物理药丸（收起隐身、展开悬浮圆角）。如切换了系统缩放分辨率或偏好更宽胶囊，可实时拖动滑块微调对齐。")
                 } else {
                     SettingsHint("小岛贴着刘海，只能在顶部。")
                 }
