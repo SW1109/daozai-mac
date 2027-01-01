@@ -4,8 +4,8 @@ import SwiftUI
 /// 尺寸与动效常量。动效参数换算自岛仔 app.rs：
 /// OPEN_W = (k 330, ζ 0.70)、CLOSE = (k 620, ζ 1.0)；SwiftUI 的 response = 2π / √k。
 enum Layout {
-    /// 透明画布（窗口）大小。放宽画布以容纳左向单翼延展和 140% 缩放下的舒展展开面板。
-    static let canvas = CGSize(width: 780, height: 420)
+    /// 透明画布（窗口）大小。放宽画布以容纳左向单翼延展、药丸屏悬浮距顶及 140% 缩放下的舒展展开面板。
+    static let canvas = CGSize(width: 780, height: 440)
 
     static let openMinWidth: CGFloat = 440
 
@@ -128,6 +128,8 @@ struct IslandMetrics: Equatable {
     /// 胶囊样式时顶部左右两角的圆角（刘海样式为 0）。
     var topLeft: CGFloat = 0
     var topRight: CGFloat = 0
+    /// 岛体顶部距离屏幕最上沿的悬空距离（传统刘海与无挖孔为 0，药丸屏约 7.5pt）。
+    var topInset: CGFloat = 0
     /// 两侧排得下的常驻组件。
     var residentLeft: [ResidentItem] = []
     var residentRight: [ResidentItem] = []

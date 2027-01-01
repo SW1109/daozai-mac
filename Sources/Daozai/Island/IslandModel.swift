@@ -367,6 +367,16 @@ final class IslandModel: ObservableObject {
         .sink { [weak self] _ in self?.refreshGeometry() }
         .store(in: &cancellables)
 
+        Publishers.Merge3(
+            prefs.$pillTopInsetOffset.removeDuplicates().map { _ in () },
+            prefs.$pillWidthOffset.removeDuplicates().map { _ in () },
+            prefs.$pillHeightOffset.removeDuplicates().map { _ in () }
+        )
+        .dropFirst()
+        .receive(on: RunLoop.main)
+        .sink { [weak self] _ in self?.refreshGeometry() }
+        .store(in: &cancellables)
+
         Publishers.Merge(
             prefs.$pageOrder.map { _ in () },
             prefs.$disabledPages.map { _ in () }
@@ -474,7 +484,12 @@ final class IslandModel: ObservableObject {
             preferredID: prefs.preferredScreenID,
             preferredName: prefs.preferredScreenName
         ) else { return }
-        let next = ScreenLocator.geometry(for: screen)
+        let next = ScreenLocator.geometry(
+            for: screen,
+            pillTopInsetOffset: CGFloat(prefs.pillTopInsetOffset),
+            pillWidthOffset: CGFloat(prefs.pillWidthOffset),
+            pillHeightOffset: CGFloat(prefs.pillHeightOffset)
+        )
         if next != geometry {
             geometry = next
         }
@@ -544,6 +559,28 @@ final class IslandModel: ObservableObject {
 
     var metrics: IslandMetrics {
         var m = baseMetrics
+        if geometry.hasPill {
+            // 药丸屏：硬件药丸悬空在屏幕顶边下方，始终使用悬浮全圆角胶囊（无顶部外翻肩，四边圆润平滑过渡）。
+            m.flare = 0
+            m.flareHeight = 0.5
+            let collapsedPlain = !isOpen && !m.showsPeek && !m.showsLyricBelow
+            if collapsedPlain {
+                let half = m.bodySize.height / 2
+                m.radius = half
+                m.topLeft = half
+                m.topRight = half
+            } else if isOpen {
+                m.radius = 28
+                m.topLeft = 24
+                m.topRight = 24
+            } else {
+                let r = min(m.radius, 20)
+                m.radius = r
+                m.topLeft = min(r, 18)
+                m.topRight = min(r, 18)
+            }
+            return m
+        }
         guard prefs.islandOutline == .pill else { return m }
         // 胶囊：去掉顶部外翻的肩，顶部两角改成圆角。
         // 有刘海的屏幕上，刘海是黑色的硬件，挨着刘海的那一角不能圆，不然刘海旁边会露出一小条菜单栏；
@@ -552,9 +589,9 @@ final class IslandModel: ObservableObject {
         m.flareHeight = 0.5
         let collapsedPlain = !isOpen && !m.showsPeek && !m.showsLyricBelow
         if collapsedPlain {
-            m.radius = m.band / 2
+            m.radius = m.bodySize.height / 2
         }
-        let top = collapsedPlain ? m.band / 2 : min(m.radius, isOpen ? 16 : 14)
+        let top = collapsedPlain ? m.bodySize.height / 2 : min(m.radius, isOpen ? 16 : 14)
         if geometry.hasNotch {
             m.topLeft = min(top, max(0, m.leftWing))
             m.topRight = min(top, max(0, m.rightWing))
@@ -579,24 +616,44 @@ final class IslandModel: ObservableObject {
         return (max(left, right) + 20 + 18).rounded(.up)
     }
 
+    /// 药丸屏「方案 A」完全静止态：没有展开、悬停、提示、下方歌词或侧翼且未手动加宽加高时，
+    /// 隐藏岛体底面，让物理药丸与系统原生灵动岛零毛边呈现；悬停/点按或出现播放/未读时立即丝滑浮现。
+    var hidesRestingPillSurface: Bool {
+        geometry.hasPill
+            && prefs.pillHideWhenIdle
+            && !isOpen
+            && !hovering
+            && peek == nil
+            && !metrics.showsLyricBelow
+            && metrics.leftWing <= 0.5
+            && metrics.rightWing <= 0.5
+            && prefs.pillWidthOffset <= 0
+            && prefs.pillHeightOffset <= 0
+    }
+
     /// 底部停靠时岛体的形状要垂直镜像（flare 挨着屏幕底边，圆角在上面）。
-    /// 有物理刘海的屏幕始终贴着刘海，不受这个设置影响。
-    var dockMirrored: Bool { !geometry.hasNotch && prefs.dockEdge == .bottom }
+    /// 有物理刘海或药丸的屏幕始终贴合硬件挖孔，不受这个设置影响。
+    var dockMirrored: Bool { !geometry.hasHardwareCutout && prefs.dockEdge == .bottom }
 
     private var baseMetrics: IslandMetrics {
         let notchWidth = geometry.notchSize.width
         let band = geometry.notchSize.height
+        let baseTopInset = dockMirrored ? 0 : geometry.topInset
         let maxWing = Layout.maxWing(notchWidth: notchWidth)
 
         if isOpen {
             let f = CGFloat(prefs.islandSizePercent) / 100
             let side = max((Layout.openSideRoom * f / 2).rounded(), headerSideWidth())
             let width = max((Layout.openMinWidth(for: page) * f).rounded(), notchWidth + side * 2)
+            // 药丸屏展开时：系统药丸/原生灵动岛在约 5.5~43.6pt 区域，顶边上提至 5pt 并给顶栏 39pt，完整包住挖孔不凸出。
+            let openTopInset = geometry.hasPill ? max(3.5, baseTopInset - 2.5) : baseTopInset
+            let openBand = geometry.hasPill ? max(band + 6.5, 39.0) : band
             return IslandMetrics(
-                bodySize: CGSize(width: min(width, notchWidth + maxWing * 2), height: band + Layout.openContentHeight(for: page, scale: f)),
+                bodySize: CGSize(width: min(width, notchWidth + maxWing * 2), height: openBand + Layout.openContentHeight(for: page, scale: f)),
                 leftWing: (width - notchWidth) / 2, rightWing: (width - notchWidth) / 2, centerOffsetX: 0,
                 flare: 12, flareHeight: 12, radius: 30,
-                band: band, notchWidth: notchWidth, showsPeek: false, showsLyricBelow: false, showsLyricInBar: false
+                band: openBand, notchWidth: notchWidth, showsPeek: false, showsLyricBelow: false, showsLyricInBar: false,
+                topInset: openTopInset
             )
         }
 
@@ -604,11 +661,14 @@ final class IslandModel: ObservableObject {
         if peek != nil {
             let width = max(notchWidth + 2 * (band * 1.25).rounded(), Layout.peekMinWidth)
             let wing = (width - notchWidth) / 2
+            let peekTopInset = geometry.hasPill ? max(4.0, baseTopInset - 2.0) : baseTopInset
+            let peekBand = geometry.hasPill ? max(band + 4.5, 37.0) : band
             return IslandMetrics(
-                bodySize: CGSize(width: width, height: band + Layout.peekHeight),
+                bodySize: CGSize(width: width, height: peekBand + Layout.peekHeight),
                 leftWing: wing, rightWing: wing, centerOffsetX: 0,
                 flare: geometry.hasNotch ? 6 : 10, flareHeight: geometry.hasNotch ? 6 : 10, radius: 18,
-                band: band, notchWidth: notchWidth, showsPeek: true, showsLyricBelow: false, showsLyricInBar: false
+                band: peekBand, notchWidth: notchWidth, showsPeek: true, showsLyricBelow: false, showsLyricInBar: false,
+                topInset: peekTopInset
             )
         }
 
@@ -622,7 +682,7 @@ final class IslandModel: ObservableObject {
             // 歌词放在菜单栏里、刘海左边，只往左长，不挡下方的应用窗口，也不挡右边的状态栏图标。
             left += Layout.lyricInBarWidth
         }
-        // 悬停时轻轻鼓起一点，提示马上要展开。
+        // 悬停时轻轻鼓起一点，提示马上要展开；药丸屏同步微提 1pt 让四边均匀向外呼吸膨胀。
         if hovering {
             left += Layout.hoverSwell
             right += Layout.hoverSwell
@@ -639,6 +699,7 @@ final class IslandModel: ObservableObject {
             size.height += Layout.lyricRowHeight
         }
         if hovering { size.height += Layout.hoverSwell * 0.6 }
+        let collapsedTopInset = (geometry.hasPill && hovering && !below) ? max(4.0, baseTopInset - 1.0) : baseTopInset
 
         let radius: CGFloat
         if below {
@@ -646,7 +707,7 @@ final class IslandModel: ObservableObject {
         } else if geometry.hasNotch {
             radius = min(band * 0.38, 12)
         } else {
-            radius = band / 2
+            radius = size.height / 2
         }
         let flare: CGFloat = geometry.hasNotch ? 6 : 10
         return IslandMetrics(
@@ -656,6 +717,7 @@ final class IslandModel: ObservableObject {
             centerOffsetX: (right - left) / 2,
             flare: flare, flareHeight: flare, radius: radius,
             band: band, notchWidth: notchWidth, showsPeek: false, showsLyricBelow: below, showsLyricInBar: inBar,
+            topInset: collapsedTopInset,
             residentLeft: wings.residentLeft, residentRight: wings.residentRight
         )
     }
@@ -697,15 +759,16 @@ final class IslandModel: ObservableObject {
         // 全屏隐藏时整座岛都不接收鼠标，免得挡住全屏应用顶部的工具栏。
         if fullscreenHidden && peek == nil { return .zero }
         if showsAvoidanceHandle {
-            let offset = geometry.hasNotch ? geometry.notchSize.height : 0
+            let offset = geometry.hasHardwareCutout ? (geometry.topInset + geometry.notchSize.height + (geometry.hasPill ? 2 : 0)) : 0
             let y = dockMirrored ? canvas.minY : canvas.maxY - offset - Layout.avoidanceHandle.height
             return CGRect(x: canvas.midX - Layout.avoidanceHandle.width / 2, y: y,
                           width: Layout.avoidanceHandle.width, height: Layout.avoidanceHandle.height)
         }
         let m = metrics
         let width = m.shapeWidth
-        // 底部停靠时岛体贴着画布下边（见 IslandRootView 的 dockMirrored 对齐），其余情况贴着上边。
-        let edgeY = dockMirrored ? canvas.minY : canvas.maxY - m.bodySize.height
+        let topInset = dockMirrored ? 0 : m.topInset
+        // 底部停靠时岛体贴着画布下边（见 IslandRootView 的 dockMirrored 对齐），其余情况贴着上边再下移 topInset。
+        let edgeY = dockMirrored ? canvas.minY : canvas.maxY - topInset - m.bodySize.height
         let rect = CGRect(
             x: canvas.midX + m.centerOffsetX - width / 2,
             y: edgeY,
@@ -713,6 +776,10 @@ final class IslandModel: ObservableObject {
             height: m.bodySize.height
         )
         var result = isOpen ? rect.insetBy(dx: -8, dy: -10) : rect.insetBy(dx: -6, dy: -4)
+        // 药丸屏收起态将顶部感应区平滑延伸至屏幕上沿，光标甩到顶边也能轻松唤醒。
+        if !dockMirrored && geometry.hasPill && !isOpen && result.maxY < canvas.maxY {
+            result.size.height += canvas.maxY - result.maxY
+        }
         // 极简细线模式下适当放大感应热区，鼠标移到细线附近即可轻松唤醒。
         if !isOpen && prefs.minimalIsland && prefs.minimalHoverExpand {
             result = result.insetBy(dx: -18, dy: -7)
@@ -724,7 +791,7 @@ final class IslandModel: ObservableObject {
             }
         }
         if isOpen, includeAnchor, let anchor = tapAnchor {
-            let anchorY = dockMirrored ? canvas.minY : canvas.maxY - anchor.height
+            let anchorY = dockMirrored ? canvas.minY : canvas.maxY - topInset - anchor.height
             result = result.union(CGRect(x: canvas.midX + anchor.minX, y: anchorY, width: anchor.width, height: anchor.height))
         }
         return result
@@ -811,13 +878,14 @@ final class IslandModel: ObservableObject {
 
     func clearTapAnchor() { tapAnchor = nil }
 
-    /// 悬停自动展开的区域：刘海本身，加上两侧各一小段（不超过展开后岛的宽度，展开后指针一定还在岛上）。
+    /// 悬停自动展开的区域：刘海/药丸本身，加上两侧各一小段（不超过展开后岛的宽度，展开后指针一定还在岛上）。
     func hoverOpenRect(canvas: CGRect) -> CGRect {
         let m = metrics
         let margin: CGFloat = 64
         let left = min(m.leftWing, margin)
         let right = min(m.rightWing, margin)
-        let height = m.band + Layout.hoverSwell + 6
+        let topInset = dockMirrored ? 0 : m.topInset
+        let height = m.band + Layout.hoverSwell + 6 + (geometry.hasPill && !dockMirrored ? topInset : 0)
         let y = dockMirrored ? canvas.minY : canvas.maxY - height
         return CGRect(
             x: canvas.midX - m.notchWidth / 2 - left - 6,

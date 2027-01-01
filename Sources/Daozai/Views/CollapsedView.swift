@@ -338,10 +338,10 @@ struct CollapsedView: View {
             .lineLimit(1)
     }
 
-    /// 真刘海下面什么都看不见，留空；外接屏上的模拟胶囊在中间显示时间。
+    /// 真刘海/物理药丸下面什么都看不见，留空；无挖孔外接屏上的模拟胶囊在中间显示时间。
     @ViewBuilder
     private var center: some View {
-        if model.geometry.hasNotch {
+        if model.geometry.hasHardwareCutout {
             Color.clear
         } else {
             CollapsedClockLabel(clock: clock)

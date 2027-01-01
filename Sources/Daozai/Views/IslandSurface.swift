@@ -79,6 +79,7 @@ struct IslandSurface: View {
     let skin: IslandSkin
     let metrics: IslandMetrics
     let hasNotch: Bool
+    var hasPill: Bool = false
     let isOpen: Bool
     let hovering: Bool
     let ambientColor: Color?
@@ -268,6 +269,8 @@ struct IslandSurface: View {
     }
 
     private var shadowColor: Color {
+        // 阴影半径为 0 时必须彻底透明，否则 SwiftUI 会按 shadowOffsetY 在药丸下方画出一条 2pt 锐利暗边。
+        if shadowRadius <= 0 { return .clear }
         if skin == .liquidGlass {
             if #available(macOS 26.0, *) {
                 // 原生 .glassEffect 自带立体投影，不加 SwiftUI 离屏 .shadow 以保留完整水滴折射。
@@ -289,6 +292,9 @@ struct IslandSurface: View {
     }
 
     private var shadowRadius: CGFloat {
+        if hasPill && !isOpen && !hovering && !metrics.showsPeek && !metrics.showsLyricBelow {
+            return 0
+        }
         if skin == .liquidGlass {
             if #available(macOS 26.0, *) { return 0 }
             return isOpen ? 18 : (hovering ? 9 : 7)
@@ -297,7 +303,8 @@ struct IslandSurface: View {
     }
 
     private var shadowOffsetY: CGFloat {
-        isOpen ? 9 : 2
+        guard shadowRadius > 0 else { return 0 }
+        return isOpen ? 9 : 2
     }
 
     private var strokeGradient: LinearGradient? {
@@ -305,10 +312,12 @@ struct IslandSurface: View {
         switch skin {
         case .classicBlack:
             guard isOpen else { return nil }
-            return LinearGradient(colors: [Color.clear, glow ?? Color.white.opacity(0.07), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom)
+            let topEdge = hasPill ? (glow ?? Color.white.opacity(0.08)) : Color.clear
+            return LinearGradient(colors: [topEdge, glow ?? Color.white.opacity(0.07), Color.white.opacity(0.05)], startPoint: .top, endPoint: .bottom)
         case .darkGlass:
             guard isOpen || metrics.bodySize.height > metrics.band + 1 else { return nil }
-            return LinearGradient(colors: [Color.clear, glow ?? Color.white.opacity(0.14), Color.white.opacity(0.07)], startPoint: .top, endPoint: .bottom)
+            let topEdge = hasPill ? (glow ?? Color.white.opacity(0.14)) : Color.clear
+            return LinearGradient(colors: [topEdge, glow ?? Color.white.opacity(0.14), Color.white.opacity(0.07)], startPoint: .top, endPoint: .bottom)
         case .glassLight:
             return LinearGradient(colors: [Color.white.opacity(0.45), Color.black.opacity(0.06)], startPoint: .top, endPoint: .bottom)
         case .liquidGlass, .prismWave, .aurora:

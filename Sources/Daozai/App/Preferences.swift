@@ -17,7 +17,7 @@ enum DisplayMode: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .notchFirst: return "刘海屏优先"
+        case .notchFirst: return "刘海 / 药丸屏优先"
         case .primary: return "主显示器（带菜单栏）"
         case .followMouse: return "跟随鼠标所在屏幕"
         case .specific: return "指定显示器"
@@ -300,6 +300,22 @@ final class Preferences: ObservableObject {
     }
     @Published var pillHorizontalPosition: PillHorizontalPosition {
         didSet { defaults.set(pillHorizontalPosition.rawValue, forKey: Keys.pillHorizontalPosition) }
+    }
+    /// 药丸屏悬浮距顶微调（pt，0 表示自动贴合物理药丸）。
+    @Published var pillTopInsetOffset: Double {
+        didSet { defaults.set(pillTopInsetOffset, forKey: Keys.pillTopInsetOffset) }
+    }
+    /// 药丸屏收起宽度微调（pt，0 表示方案 A 紧贴物理药丸，调大可改成更宽的横向胶囊）。
+    @Published var pillWidthOffset: Double {
+        didSet { defaults.set(pillWidthOffset, forKey: Keys.pillWidthOffset) }
+    }
+    /// 药丸屏收起高度微调（pt，0 表示自动贴合物理药丸）。
+    @Published var pillHeightOffset: Double {
+        didSet { defaults.set(pillHeightOffset, forKey: Keys.pillHeightOffset) }
+    }
+    /// 药丸屏收起且无侧翼/提示/悬停时隐藏岛体底面，彻底零毛边且不与系统灵动岛冲突。
+    @Published var pillHideWhenIdle: Bool {
+        didSet { defaults.set(pillHideWhenIdle, forKey: Keys.pillHideWhenIdle) }
     }
     @Published var albumAmbientGlow: Bool {
         didSet { defaults.set(albumAmbientGlow, forKey: Keys.albumAmbientGlow) }
@@ -596,6 +612,10 @@ final class Preferences: ObservableObject {
         static let islandOutline = "islandOutline"
         static let wingDirection = "wingDirection"
         static let pillHorizontalPosition = "pillHorizontalPosition"
+        static let pillTopInsetOffset = "pillTopInsetOffset"
+        static let pillWidthOffset = "pillWidthOffset"
+        static let pillHeightOffset = "pillHeightOffset"
+        static let pillHideWhenIdle = "pillHideWhenIdle"
         static let albumAmbientGlow = "albumAmbientGlow"
         static let showCollapsedWings = "showCollapsedWings"
         static let showMusicWings = "showMusicWings"
@@ -685,6 +705,10 @@ final class Preferences: ObservableObject {
         islandOutline = IslandOutline(rawValue: defaults.string(forKey: Keys.islandOutline) ?? "") ?? .pill
         wingDirection = WingDirection(rawValue: defaults.string(forKey: Keys.wingDirection) ?? "") ?? .leftOnly
         pillHorizontalPosition = PillHorizontalPosition(rawValue: defaults.string(forKey: Keys.pillHorizontalPosition) ?? "") ?? .center
+        pillTopInsetOffset = min(max(defaults.object(forKey: Keys.pillTopInsetOffset) as? Double ?? 0, -6), 8)
+        pillWidthOffset = min(max(defaults.object(forKey: Keys.pillWidthOffset) as? Double ?? 0, -10), 60)
+        pillHeightOffset = min(max(defaults.object(forKey: Keys.pillHeightOffset) as? Double ?? 0, -4), 8)
+        pillHideWhenIdle = defaults.object(forKey: Keys.pillHideWhenIdle) as? Bool ?? true
         albumAmbientGlow = defaults.object(forKey: Keys.albumAmbientGlow) as? Bool ?? true
         showCollapsedWings = defaults.object(forKey: Keys.showCollapsedWings) as? Bool ?? true
         showMusicWings = defaults.object(forKey: Keys.showMusicWings) as? Bool ?? true

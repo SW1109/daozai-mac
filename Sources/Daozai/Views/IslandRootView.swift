@@ -25,16 +25,19 @@ struct IslandRootView: View {
                 .accessibilityLabel("展开已避让的小岛")
                 .help("窗口与小岛重叠 · 点按展开")
                 .contextMenu { IslandContextMenu(model: model, prefs: prefs) }
-                .padding(.top, model.geometry.hasNotch ? model.geometry.notchSize.height : 0)
+                .padding(.top, model.geometry.hasHardwareCutout ? (model.geometry.topInset + model.geometry.notchSize.height + (model.geometry.hasPill ? 2 : 0)) : 0)
                 .transition(.opacity)
             } else if !(model.fullscreenHidden && model.peek == nil) {
                 island(metrics)
+                    .opacity(model.hidesRestingPillSurface ? 0 : 1)
+                    .padding(.top, model.dockMirrored ? 0 : metrics.topInset)
                     .offset(x: metrics.centerOffsetX)
                     .transition(.opacity)
             }
         }
         .frame(width: Layout.canvas.width, height: Layout.canvas.height, alignment: model.dockMirrored ? .bottom : .top)
         .animation(model.isOpen ? Layout.openSpring(for: prefs.skin) : (model.hovering ? Motion.hover : Layout.closeSpring(for: prefs.skin)), value: metrics)
+        .animation(.easeInOut(duration: 0.16), value: model.hidesRestingPillSurface)
         .animation(.easeInOut(duration: 0.2), value: model.fullscreenHidden)
         .animation(.easeInOut(duration: 0.15), value: model.showsAvoidanceHandle)
         .environment(\.colorScheme, IslandPalette.for(prefs.skin).scheme)
@@ -46,6 +49,7 @@ struct IslandRootView: View {
                 skin: prefs.skin,
                 metrics: metrics,
                 hasNotch: model.geometry.hasNotch,
+                hasPill: model.geometry.hasPill,
                 isOpen: model.isOpen,
                 hovering: model.hovering,
                 // 悬浮云和虹彩光浪自己处理封面主色；其他皮肤受「透出封面主色」开关控制。

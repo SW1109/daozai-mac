@@ -9,8 +9,8 @@ struct ExpandedView: View {
     let lyrics: LyricsService
     let metrics: IslandMetrics
 
-    /// 有物理刘海时额外留出顶部安全间隙，彻底杜绝月历日期、专注大字等首行内容被黑刘海遮挡。
-    private var topSafeGap: CGFloat { model.geometry.hasNotch ? 8 : 4 }
+    /// 有物理刘海或药丸时额外留出顶部安全间隙，彻底杜绝月历日期、专注大字等首行内容被硬件挖孔遮挡。
+    private var topSafeGap: CGFloat { model.geometry.hasHardwareCutout ? 8 : 4 }
 
     /// 页面内容可用的高度：岛体高度减去刘海带、顶部安全间隙和底部切换条。
     private var contentHeight: CGFloat {
@@ -31,7 +31,7 @@ struct ExpandedView: View {
             HeaderBar(
                 clock: clock,
                 battery: battery,
-                notchWidth: metrics.notchWidth + (model.geometry.hasNotch ? 12 : 0),
+                notchWidth: metrics.notchWidth + (model.geometry.hasPill ? 20 : (model.geometry.hasNotch ? 12 : 0)),
                 pinned: model.isPinnedOpen,
                 onTogglePin: { model.togglePinnedOpen() },
                 onSettings: { IslandMenu.openSettings(for: model.page) },
